@@ -9,6 +9,10 @@ let cache: { at: number; data: Workout[] } | null = null;
 
 type Workout = {
   date: string | null;
+  // Detail lookup key: numeric library id, or a UUID for Garmin Coach /
+  // training-plan workouts. Either is accepted by get_workout_by_id.
+  workoutId: string | null;
+  workoutUuid: string | null;
   name: string | null;
   sport: string | null;
   completed: boolean;
@@ -52,6 +56,9 @@ function extractList(parsed: unknown): Record<string, unknown>[] {
 
 const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+// Workout ids arrive as numbers; the detail route takes them as path strings.
+const id = (v: unknown): string | null =>
+  typeof v === 'number' ? String(v) : typeof v === 'string' ? v : null;
 
 export async function GET(req: Request) {
   const fresh = new URL(req.url).searchParams.has('refresh');
@@ -74,6 +81,8 @@ export async function GET(req: Request) {
     const workouts: Workout[] = extractList(parseToolResult(raw))
       .map(w => ({
         date: str(w.date),
+        workoutId: id(w.workout_id),
+        workoutUuid: str(w.workout_uuid),
         name: str(w.name),
         sport: str(w.sport),
         completed: w.completed === true,

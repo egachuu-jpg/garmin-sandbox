@@ -2,10 +2,14 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Dumbbell, Plus, Check, Moon, Flag, RefreshCw } from 'lucide-react';
+import { Dumbbell, Plus, Check, Moon, Flag, RefreshCw, ChevronDown } from 'lucide-react';
+import { WorkoutSteps } from './WorkoutSteps';
+import type { WorkoutDetail } from '@/lib/workout-detail';
 
 type Workout = {
   date: string | null;
+  workoutId: string | null;
+  workoutUuid: string | null;
   name: string | null;
   sport: string | null;
   completed: boolean;
@@ -15,6 +19,12 @@ type Workout = {
   distanceMeters: number | null;
   durationSeconds: number | null;
 };
+
+// Per-workout detail fetched lazily on first expand and kept for the session.
+type DetailState =
+  | { status: 'loading' }
+  | { status: 'ok'; workout: WorkoutDetail }
+  | { status: 'error'; message: string };
 
 function fmtDate(iso: string | null): string {
   if (!iso) return '';
@@ -41,6 +51,8 @@ export function ScheduledWorkouts() {
   const [workouts, setWorkouts] = useState<Workout[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, DetailState>>({});
 
   const load = useCallback(async (forceFresh = false) => {
     setLoading(true);
@@ -60,6 +72,32 @@ export function ScheduledWorkouts() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Fetch a workout's step structure the first time its card is opened; the
+  // detail route caches server-side, this map avoids even the round trip.
+  const loadDetail = useCallback(async (detailId: string) => {
+    setDetails(prev => ({ ...prev, [detailId]: { status: 'loading' } }));
+    try {
+      const res = await fetch(`/api/workouts/${encodeURIComponent(detailId)}`);
+      const json = await res.json();
+      if (!json.workout) throw new Error(json.error || 'Workout details unavailable');
+      setDetails(prev => ({ ...prev, [detailId]: { status: 'ok', workout: json.workout } }));
+    } catch (err) {
+      setDetails(prev => ({
+        ...prev,
+        [detailId]: { status: 'error', message: err instanceof Error ? err.message : 'Failed to load' },
+      }));
+    }
+  }, []);
+
+  function toggle(key: string, detailId: string) {
+    const willOpen = expanded !== key;
+    setExpanded(willOpen ? key : null);
+    if (!willOpen) return;
+    // Fetch on first open, and again if the last attempt failed.
+    const state = details[detailId];
+    if (!state || state.status === 'error') void loadDetail(detailId);
+  }
 
   if (loading && !workouts) {
     return (
@@ -110,15 +148,19 @@ export function ScheduledWorkouts() {
         const meta = [fmtDistance(w.distanceMeters), fmtDuration(w.durationSeconds), w.sport]
           .filter(Boolean)
           .join(' · ');
-        return (
-          <div
-            key={`${w.date}-${i}`}
-            className="flex items-center gap-3 bg-surface-card border border-surface-border rounded-2xl p-4"
-          >
+        const key = `${w.date}-${i}`;
+        // Rest days and race markers are calendar entries with no workout
+        // behind them — nothing to expand.
+        const detailId = w.workoutId ?? w.workoutUuid;
+        const isOpen = expanded === key;
+        const detail = detailId ? details[detailId] : undefined;
+
+        const summary = (
+          <>
             <div className="w-12 flex-shrink-0 text-center">
               <p className="text-[11px] text-muted uppercase tracking-wide">{fmtDate(w.date)}</p>
             </div>
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 text-left">
               <p className="text-sm font-medium truncate flex items-center gap-1.5">
                 {w.isRestDay && <Moon size={13} className="text-muted flex-shrink-0" />}
                 {w.isRaceDay && <Flag size={13} className="text-primary flex-shrink-0" />}
@@ -130,6 +172,63 @@ export function ScheduledWorkouts() {
               <span className="flex-shrink-0 inline-flex items-center gap-1 text-xs text-emerald-400">
                 <Check size={14} /> Done
               </span>
+            )}
+          </>
+        );
+
+        if (!detailId) {
+          return (
+            <div
+              key={key}
+              className="flex items-center gap-3 bg-surface-card border border-surface-border rounded-2xl p-4"
+            >
+              {summary}
+            </div>
+          );
+        }
+
+        return (
+          <div
+            key={key}
+            className={`bg-surface-card border rounded-2xl overflow-hidden transition-colors ${
+              isOpen ? 'border-primary/50' : 'border-surface-border'
+            }`}
+          >
+            <button
+              onClick={() => toggle(key, detailId)}
+              aria-expanded={isOpen}
+              aria-controls={`workout-detail-${key}`}
+              className="flex w-full items-center gap-3 p-4 active:opacity-70 transition-opacity"
+            >
+              {summary}
+              <ChevronDown
+                size={16}
+                className={`text-muted flex-shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {isOpen && (
+              <div id={`workout-detail-${key}`} className="border-t border-surface-border px-4 py-3.5">
+                {!detail || detail.status === 'loading' ? (
+                  <div className="space-y-2">
+                    {[0, 1, 2].map(n => (
+                      <div key={n} className="h-4 rounded bg-surface-border animate-pulse" style={{ width: `${90 - n * 20}%` }} />
+                    ))}
+                  </div>
+                ) : detail.status === 'error' ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-xs text-red-400">{detail.message}</p>
+                    <button
+                      onClick={() => loadDetail(detailId)}
+                      className="text-xs text-primary font-medium flex-shrink-0"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : (
+                  <WorkoutSteps workout={detail.workout} />
+                )}
+              </div>
             )}
           </div>
         );

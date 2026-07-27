@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getPlanContext } from '@/lib/training';
+import { PlanWeekRows } from './PlanWeekRows';
 
 const PHASES = [
   { label: 'Base Build',        weeks: [1, 2, 3, 4],            color: 'text-blue-400',   tag: 'Phase 1' },
@@ -70,26 +71,7 @@ export function PlanOverview() {
             </span>
           </div>
 
-          <div className="divide-y divide-surface-border">
-            {phase.weeks.map(w => (
-              <div
-                key={w}
-                className={`flex items-center px-4 py-2.5 gap-3 ${
-                  w === currentWeek ? 'bg-primary/5' : ''
-                }`}
-              >
-                <span
-                  className={`text-xs font-bold w-14 ${
-                    w === currentWeek ? 'text-primary' : 'text-muted'
-                  }`}
-                >
-                  Wk {w}
-                  {w === currentWeek && ' ◀'}
-                </span>
-                <span className="text-xs text-gray-400 flex-1">{WEEK_HIGHLIGHTS[w]}</span>
-              </div>
-            ))}
-          </div>
+          <PlanWeekRows weeks={phase.weeks} currentWeek={currentWeek} highlights={WEEK_HIGHLIGHTS} />
         </div>
       ))}
 
