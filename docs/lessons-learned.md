@@ -13,6 +13,9 @@ decisions. Seeded from the Key Constraints already documented in CLAUDE.md.
 ## MCP
 - The Garmin MCP connection is a process-level singleton evicted on transport close, so a crashed subprocess reconnects on the next call instead of poisoning every request.
 - To expose a new tool to the coach, add its base name (no prefix) to the `COACH_TOOLS` allowlist — the dashboard/workouts/gear routes bypass this filter by calling `executeTool()` with hardcoded names.
+- The MCP reports failures as a plain *string* result (`"Error retrieving workout: …"`, `"No workout found with ID …"`) instead of throwing — routes must treat "parsed result isn't an object" as an error, not as empty data.
+- `get_scheduled_workouts` returns three different ids: `workout_id` (library workout), `workout_uuid` (Garmin Coach / training-plan workout), and `scheduled_workout_id` (calendar entry — the one `unschedule_workout` wants). `get_workout_by_id` accepts the first two.
+- Garmin stores pace targets as **speed in m/s** (`target_value_low`/`high`); converting to min/mi flips the range, so the faster speed is the *lower* pace bound.
 
 ## Railway / Deploy
 - `curl_cffi` needs `libstdc++.so.6` on `LD_LIBRARY_PATH` at runtime — `start.sh` resolves and exports it; without it the Python MCP subprocess crashes silently and all Garmin tools fail.
