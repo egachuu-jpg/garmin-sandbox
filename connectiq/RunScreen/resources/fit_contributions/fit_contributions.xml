@@ -1,0 +1,55 @@
+<?xml version="1.0"?>
+<fitContributions>
+    <fitField id="0"
+        displayInChart="true"
+        sortOrder="0"
+        precision="2"
+        chartTitle="@Strings.FitPaceTitle"
+        dataLabel="@Strings.FitPaceLabel"
+        unitLabel="@Strings.FitPaceUnits"
+        fillColor="#FF8C00"/>
+
+    <fitField id="1"
+        displayInChart="true"
+        sortOrder="1"
+        precision="0"
+        chartTitle="@Strings.FitZoneTitle"
+        dataLabel="@Strings.FitZoneLabel"
+        unitLabel="@Strings.FitZoneUnits"
+        fillColor="#E02020"/>
+
+    <fitField id="2"
+        displayInActivitySummary="true"
+        sortOrder="2"
+        precision="0"
+        dataLabel="@Strings.FitZone1Label"
+        unitLabel="@Strings.FitZoneTimeUnits"/>
+
+    <fitField id="3"
+        displayInActivitySummary="true"
+        sortOrder="3"
+        precision="0"
+        dataLabel="@Strings.FitZone2Label"
+        unitLabel="@Strings.FitZoneTimeUnits"/>
+
+    <fitField id="4"
+        displayInActivitySummary="true"
+        sortOrder="4"
+        precision="0"
+        dataLabel="@Strings.FitZone3Label"
+        unitLabel="@Strings.FitZoneTimeUnits"/>
+
+    <fitField id="5"
+        displayInActivitySummary="true"
+        sortOrder="5"
+        precision="0"
+        dataLabel="@Strings.FitZone4Label"
+        unitLabel="@Strings.FitZoneTimeUnits"/>
+
+    <fitField id="6"
+        displayInActivitySummary="true"
+        sortOrder="6"
+        precision="0"
+        dataLabel="@Strings.FitZone5Label"
+        unitLabel="@Strings.FitZoneTimeUnits"/>
+</fitContributions>

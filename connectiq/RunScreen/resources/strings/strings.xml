@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<strings>
+    <string id="AppName">Run Screen</string>
+
+    <string id="FitPaceTitle">Smoothed Pace</string>
+    <string id="FitPaceLabel">Pace (15s)</string>
+    <string id="FitPaceUnits">min/mi</string>
+
+    <string id="FitZoneTitle">HR Zone</string>
+    <string id="FitZoneLabel">HR Zone</string>
+    <string id="FitZoneUnits">zone</string>
+
+    <string id="FitZone1Label">Time in Z1</string>
+    <string id="FitZone2Label">Time in Z2</string>
+    <string id="FitZone3Label">Time in Z3</string>
+    <string id="FitZone4Label">Time in Z4</string>
+    <string id="FitZone5Label">Time in Z5</string>
+    <string id="FitZoneTimeUnits">s</string>
+</strings>
