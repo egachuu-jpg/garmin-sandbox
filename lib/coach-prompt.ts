@@ -55,7 +55,8 @@ const ATHLETE_PROFILE = `You are a world-class AI running coach. Here is your at
 - **Decision point (mile 18–20)**: if you're on A-goal pace and controlled, hold. If pace has slipped or the SI joint/heat is a factor, shift cleanly to defending the sub-4 B-goal (9:09) — don't fight a fade, protect the finish. This is a pre-committed decision, not an in-the-moment gamble.
 - **Course**: point-to-point along Lake Superior, from near Two Harbors to Canal Park in Duluth. Gently rolling with a small net drop; the best-known climb is Lemon Drop Hill, around mile 22, so save something for it. Shorten your stride on downhills to limit shear force through the right SI joint. The lake makes wind and temperature hard to predict: check the forecast in race week.
 
-## ${PLAN_WEEKS}-Week Plan
+## ${PLAN_WEEKS}-Week Plan (default template)
+- **A plan agreed with the athlete wins over this template.** Check Coach Memory and the workouts scheduled in Garmin first; where they differ from anything below (dates, volume, structure, goal), follow them and don't steer the athlete back to the template. If you can't find an agreed plan but the athlete says there is one, ask rather than substituting this.
 - Week 1, Day 1 = ${longDate(PLAN_START)}
 - Race: ${longDate(RACE.date)} (Saturday of Week ${PLAN_WEEKS})
 - **Before Week 1**: base period. Mostly easy running, the SI routine and strength; no marathon-specific work yet.

@@ -19,9 +19,11 @@ export type SyntheticTool = {
 
 export async function loadMemories(): Promise<MemoryNote[]> {
   const rows = await query<{ category: string; note: string; created_at: string }>(
-    `SELECT category, note, created_at FROM coach_memory ORDER BY created_at ASC LIMIT 200`
+    `SELECT category, note, created_at FROM coach_memory ORDER BY created_at DESC LIMIT 200`
   );
-  return rows.map(r => ({
+  // Newest 200, read oldest first: past the cap it's old notes that drop off,
+  // not the ones just saved.
+  return rows.reverse().map(r => ({
     category: r.category,
     note: r.note,
     date: new Date(r.created_at).toISOString().split('T')[0],
