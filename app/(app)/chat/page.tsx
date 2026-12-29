@@ -1,6 +1,7 @@
-import { v4 as uuidv4 } from 'uuid';
 import Link from 'next/link';
+import { SquarePen } from 'lucide-react';
 import { query } from '@/lib/db';
+import { isUuid, loadMessages, type MessageRow } from '@/lib/messages';
 import { getPlanContext } from '@/lib/training';
 import { ChatInterface } from '@/components/chat/ChatInterface';
 import { HistorySheet } from '@/components/chat/HistorySheet';
@@ -9,70 +10,46 @@ export const dynamic = 'force-dynamic';
 
 type SearchParams = { id?: string; prompt?: string; new?: string };
 
-type MsgRow = { id: string; role: string; text: string; tool_calls: unknown; completed: boolean };
-
-const loadMessages = (conversationId: string) =>
-  query<MsgRow>(
-    `SELECT id, role, text, tool_calls, completed FROM messages
-     WHERE conversation_id = $1 ORDER BY created_at ASC`,
-    [conversationId]
-  );
-
-export default async function ChatPage({
-  searchParams,
-}: {
-  searchParams: Promise<SearchParams>;
-}) {
-  const { id, prompt, new: forceNew } = await searchParams;
-
-  // Resolve which conversation to show:
-  //  - explicit ?id=        → that conversation
-  //  - ?new=1 (New chat / reports) → a fresh conversation
-  //  - otherwise            → resume today's chat if one exists, else fresh
-  let conversationId: string;
-  let initialMessages: MsgRow[] = [];
-
-  if (id) {
-    conversationId = id;
-    initialMessages = await loadMessages(id);
-  } else if (forceNew) {
-    conversationId = uuidv4();
-  } else {
-    const startOfToday = getPlanContext().startOfTodayUTC.toISOString();
+// Which conversation to show:
+//  - ?id=              → that conversation
+//  - ?new=1 or ?prompt → a fresh one (a seeded prompt always starts clean)
+//  - otherwise         → resume today's chat if there is one, else fresh
+async function resolveConversation({ id, prompt, new: fresh }: SearchParams): Promise<{ id: string; messages: MessageRow[] }> {
+  if (id && isUuid(id)) return { id, messages: await loadMessages(id) };
+  if (!fresh && !prompt) {
     const [todays] = await query<{ id: string }>(
-      `SELECT id FROM conversations
-       WHERE updated_at >= $1 ORDER BY updated_at DESC LIMIT 1`,
-      [startOfToday]
+      `SELECT id FROM conversations WHERE updated_at >= $1 ORDER BY updated_at DESC LIMIT 1`,
+      [getPlanContext().startOfToday]
     );
-    if (todays) {
-      conversationId = todays.id;
-      initialMessages = await loadMessages(todays.id);
-    } else {
-      conversationId = uuidv4();
-    }
+    if (todays) return { id: todays.id, messages: await loadMessages(todays.id) };
   }
+  return { id: crypto.randomUUID(), messages: [] };
+}
+
+export default async function ChatPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
+  const conversation = await resolveConversation(params);
 
   return (
-    // h-dvh (not h-screen): mobile Safari's keyboard and URL bar don't shrink
-    // 100vh, which left the input bar hidden behind the keyboard.
-    <div className="flex flex-col h-dvh bg-surface">
-      <div className="flex items-center justify-between px-4 safe-top pb-3 border-b border-surface-border">
-        <h1 className="text-lg font-semibold">Coach</h1>
-        <div className="flex items-center gap-5">
-          <HistorySheet currentId={conversationId} />
-          <Link href="/chat?new=1" className="text-sm text-primary font-medium">
-            New chat
+    <main className="flex h-[var(--app-h)] flex-col pb-[var(--nav-h)]">
+      <header className="flex items-center justify-between border-b border-surface-border pb-1 pl-4 pr-2 pt-[calc(env(safe-area-inset-top)+0.25rem)]">
+        <h1 className="font-display text-2xl">Coach</h1>
+        <div className="flex">
+          <HistorySheet currentId={conversation.id} />
+          <Link href="/chat?new=1" prefetch={false} aria-label="New chat" className="btn-icon">
+            <SquarePen size={20} />
           </Link>
         </div>
-      </div>
+      </header>
 
-      <div className="flex-1 overflow-hidden pb-20">
-        <ChatInterface
-          conversationId={conversationId}
-          initialMessages={initialMessages as Parameters<typeof ChatInterface>[0]['initialMessages']}
-          seedPrompt={prompt}
-        />
-      </div>
-    </div>
+      {/* Keyed: moving between chats must not carry the old transcript along. */}
+      <ChatInterface
+        key={conversation.id}
+        conversationId={conversation.id}
+        initialMessages={conversation.messages}
+        planStatus={getPlanContext().status}
+        seedPrompt={params.prompt}
+      />
+    </main>
   );
 }

@@ -2,18 +2,112 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+  --nav-h: calc(3.625rem + env(safe-area-inset-bottom));
+  /* Visible height. components/nav/KeyboardInset.tsx overrides it while the
+     on-screen keyboard is up, because iOS doesn't shrink dvh for the keyboard. */
+  --app-h: 100dvh;
+}
+
+html[data-keyboard] {
+  --nav-h: 0px;
+}
+
 html,
 body {
-  @apply bg-surface text-white;
+  @apply bg-surface text-fg;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
 }
 
-/* iPhone safe area support */
-.safe-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+@layer base {
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-primary;
+  }
+  /* Fields signal focus with their border instead. */
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
+  }
 }
 
-.safe-top {
-  padding-top: max(env(safe-area-inset-top), 3rem);
+@layer components {
+  .page-top {
+    padding-top: calc(env(safe-area-inset-top) + 1rem);
+  }
+  .card {
+    @apply rounded-2xl border border-surface-border bg-surface-card;
+  }
+  /* 16px text: anything smaller makes iOS zoom the page on focus. */
+  .field {
+    @apply w-full rounded-xl border border-surface-border bg-surface px-3.5 py-2.5 text-base text-fg placeholder:text-muted focus:border-primary;
+  }
+  .btn-primary {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[15px] font-semibold text-primary-ink transition-opacity active:opacity-80 disabled:opacity-40;
+  }
+  .btn-quiet {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-border px-4 text-sm font-medium text-body transition-colors active:bg-surface-raised disabled:opacity-40;
+  }
+  .btn-icon {
+    @apply inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full text-muted transition-colors active:bg-surface-raised active:text-fg disabled:opacity-40;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-lg bg-surface-raised;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Modal bottom sheet — components/ui/Sheet.tsx */
+dialog.sheet {
+  margin: auto auto calc(100dvh - var(--app-h)); /* sit on top of the keyboard */
+  width: 100%;
+  max-width: 32rem;
+  max-height: min(85dvh, var(--app-h));
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+dialog.sheet[open] {
+  animation: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+dialog.sheet::backdrop {
+  background: rgb(4 8 7 / 0.65);
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  dialog.sheet[open] {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Map credit: clear of the notch, legible over tiles in both map themes. */
+.route-map .maplibregl-ctrl-top-left {
+  top: env(safe-area-inset-top);
+}
+.route-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  margin: 0;
+  border-radius: 0 0 0.5rem 0;
+  background: rgb(13 18 17 / 0.7);
+  color: #cdd8d3;
+  font-size: 10px;
 }

@@ -1,28 +1,38 @@
 import { NextResponse } from 'next/server';
 import { query, queryOne } from '@/lib/db';
 
-export type RouteRow = {
+type Row = {
   id: string;
   name: string;
   sport: 'running' | 'cycling';
   workout_date: string | null;
   distance_meters: number;
   ascent_meters: number | null;
-  geojson: { type: 'LineString'; coordinates: number[][] };
-  waypoints: Array<{ lat: number; lng: number }> | null;
-  prefs: Record<string, unknown> | null;
-  wind: Record<string, unknown> | null;
   source: 'suggested' | 'manual';
-  created_at: string;
+  coordinates: number[][];
 };
 
+// The list carries only a coarse outline of each route, for its thumbnail. Full
+// geometry runs to tens of KB per route and is fetched when one is opened.
+const PREVIEW_POINTS = 48;
+
+function preview(coords: number[][]): number[][] {
+  const step = Math.max(1, (coords.length - 1) / (PREVIEW_POINTS - 1));
+  const out: number[][] = [];
+  for (let i = 0; i < coords.length - 1; i += step) out.push(coords[Math.floor(i)]);
+  out.push(coords[coords.length - 1]);
+  return out.map(([lng, lat]) => [+lng.toFixed(4), +lat.toFixed(4)]);
+}
+
 export async function GET() {
-  const routes = await query<RouteRow>(
-    `SELECT id, name, sport, workout_date::text, distance_meters::float, ascent_meters::float,
-            geojson, waypoints, prefs, wind, source, created_at
+  const rows = await query<Row>(
+    `SELECT id, name, sport, workout_date::text, distance_meters::float, ascent_meters::float, source,
+            geojson->'coordinates' AS coordinates
      FROM routes ORDER BY created_at DESC LIMIT 50`
   );
-  return NextResponse.json({ routes });
+  return NextResponse.json({
+    routes: rows.map(({ coordinates, ...r }) => ({ ...r, preview: preview(coordinates) })),
+  });
 }
 
 export async function POST(req: Request) {

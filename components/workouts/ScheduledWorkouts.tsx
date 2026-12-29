@@ -1,236 +1,180 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Dumbbell, Plus, Check, Moon, Flag, RefreshCw, ChevronDown } from 'lucide-react';
-import { WorkoutSteps } from './WorkoutSteps';
-import type { WorkoutDetail } from '@/lib/workout-detail';
+import { Check, RefreshCw } from 'lucide-react';
+import { EmptyState, LoadError } from '@/components/ui/controls';
+import { kindMeta } from '@/components/ui/KindIcon';
+import { addDays, fmtCalendarDate, fmtMiles, weekStart } from '@/lib/format';
+import { useCachedJson } from '@/lib/use-cached-json';
+import { cn } from '@/lib/utils';
+import { workoutKind, type ScheduledWorkout } from '@/lib/workouts';
+import { WorkoutRow } from './WorkoutRow';
 
-type Workout = {
-  date: string | null;
-  workoutId: string | null;
-  workoutUuid: string | null;
-  name: string | null;
-  sport: string | null;
-  completed: boolean;
-  workoutType: string | null;
-  isRestDay: boolean;
-  isRaceDay: boolean;
-  distanceMeters: number | null;
-  durationSeconds: number | null;
-};
+const SCHEDULE_LINK = `/chat?prompt=${encodeURIComponent(
+  "Look at my recent training and schedule this week's workouts on my Garmin calendar"
+)}`;
 
-// Per-workout detail fetched lazily on first expand and kept for the session.
-type DetailState =
-  | { status: 'loading' }
-  | { status: 'ok'; workout: WorkoutDetail }
-  | { status: 'error'; message: string };
+const rowKey = (w: ScheduledWorkout, i: number) => `${w.date}:${w.detailId ?? 'none'}:${i}`;
 
-function fmtDate(iso: string | null): string {
-  if (!iso) return '';
-  // iso is a calendar date (YYYY-MM-DD); render without timezone shifting.
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', {
-    timeZone: 'UTC',
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-}
+/** Running miles only: the number that matters for load, and what the plan counts. */
+const runMeters = (list: ScheduledWorkout[]) =>
+  list.reduce((sum, w) => sum + (workoutKind(w) === 'ride' ? 0 : w.distanceMeters ?? 0), 0);
 
-function fmtDistance(m: number | null): string | null {
-  if (!m) return null;
-  return `${(m / 1609.34).toFixed(1)} mi`;
-}
-
-function fmtDuration(s: number | null): string | null {
-  if (!s) return null;
-  return `${Math.round(s / 60)} min`;
-}
-
-export function ScheduledWorkouts() {
-  const [workouts, setWorkouts] = useState<Workout[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [details, setDetails] = useState<Record<string, DetailState>>({});
-
-  const load = useCallback(async (forceFresh = false) => {
-    setLoading(true);
-    setError(false);
-    try {
-      const res = await fetch(forceFresh ? '/api/workouts?refresh=1' : '/api/workouts');
-      const json = await res.json();
-      if (json.error) throw new Error(json.error);
-      setWorkouts(json.workouts as Workout[]);
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  // Fetch a workout's step structure the first time its card is opened; the
-  // detail route caches server-side, this map avoids even the round trip.
-  const loadDetail = useCallback(async (detailId: string) => {
-    setDetails(prev => ({ ...prev, [detailId]: { status: 'loading' } }));
-    try {
-      const res = await fetch(`/api/workouts/${encodeURIComponent(detailId)}`);
-      const json = await res.json();
-      if (!json.workout) throw new Error(json.error || 'Workout details unavailable');
-      setDetails(prev => ({ ...prev, [detailId]: { status: 'ok', workout: json.workout } }));
-    } catch (err) {
-      setDetails(prev => ({
-        ...prev,
-        [detailId]: { status: 'error', message: err instanceof Error ? err.message : 'Failed to load' },
-      }));
-    }
-  }, []);
-
-  function toggle(key: string, detailId: string) {
-    const willOpen = expanded !== key;
-    setExpanded(willOpen ? key : null);
-    if (!willOpen) return;
-    // Fetch on first open, and again if the last attempt failed.
-    const state = details[detailId];
-    if (!state || state.status === 'error') void loadDetail(detailId);
-  }
-
-  if (loading && !workouts) {
-    return (
-      <div className="space-y-3">
-        {[0, 1, 2].map(i => (
-          <div key={i} className="h-16 rounded-2xl bg-surface-card border border-surface-border animate-pulse" />
-        ))}
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="text-center py-12 text-muted">
-        <p className="text-sm text-red-400 mb-3">Couldn&apos;t load scheduled workouts</p>
-        <button onClick={() => load(true)} className="text-sm text-primary font-medium">
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  if (!workouts || workouts.length === 0) {
-    return (
-      <div className="text-center py-12 text-muted">
-        <Dumbbell size={36} className="mx-auto mb-3 opacity-30" />
-        <p className="text-sm font-medium">No workouts scheduled yet</p>
-        <p className="text-xs mt-1 mb-6">Ask coach to build and schedule one</p>
-        <Link
-          href="/chat?new=1&prompt=Schedule%20this%20week's%20workouts%20from%20my%20training%20plan%20on%20my%20Garmin%20calendar"
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary rounded-xl text-sm font-medium text-white"
-        >
-          <Plus size={16} />
-          Ask coach to schedule
-        </Link>
-      </div>
-    );
-  }
+// The current week at a glance: seven days, what each one holds, what's done.
+function WeekStrip({ monday, today, workouts }: { monday: string; today: string; workouts: ScheduledWorkout[] }) {
+  const total = runMeters(workouts);
+  const done = runMeters(workouts.filter(w => w.completed));
 
   return (
-    <div className="space-y-2.5 pb-2">
-      <div className="flex justify-end">
-        <button onClick={() => load(true)} aria-label="Refresh" className="text-muted active:text-primary transition-colors p-1">
-          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-        </button>
+    <section className="card p-4" aria-label="This week">
+      <div className="flex items-baseline justify-between">
+        <p className="font-display text-[28px] leading-none tabular-nums">
+          {fmtMiles(done)}
+          <span className="text-lg text-muted"> / {fmtMiles(total)} mi</span>
+        </p>
+        <p className="text-sm text-muted">This week</p>
       </div>
-      {workouts.map((w, i) => {
-        const meta = [fmtDistance(w.distanceMeters), fmtDuration(w.durationSeconds), w.sport]
-          .filter(Boolean)
-          .join(' · ');
-        const key = `${w.date}-${i}`;
-        // Rest days and race markers are calendar entries with no workout
-        // behind them — nothing to expand.
-        const detailId = w.workoutId ?? w.workoutUuid;
-        const isOpen = expanded === key;
-        const detail = detailId ? details[detailId] : undefined;
 
-        const summary = (
-          <>
-            <div className="w-12 flex-shrink-0 text-center">
-              <p className="text-[11px] text-muted uppercase tracking-wide">{fmtDate(w.date)}</p>
-            </div>
-            <div className="flex-1 min-w-0 text-left">
-              <p className="text-sm font-medium truncate flex items-center gap-1.5">
-                {w.isRestDay && <Moon size={13} className="text-muted flex-shrink-0" />}
-                {w.isRaceDay && <Flag size={13} className="text-primary flex-shrink-0" />}
-                {w.name || (w.isRestDay ? 'Rest day' : 'Workout')}
-              </p>
-              {meta && <p className="text-xs text-muted mt-0.5 truncate">{meta}</p>}
-            </div>
-            {w.completed && (
-              <span className="flex-shrink-0 inline-flex items-center gap-1 text-xs text-emerald-400">
-                <Check size={14} /> Done
-              </span>
-            )}
-          </>
-        );
-
-        if (!detailId) {
+      <ol className="mt-4 grid grid-cols-7">
+        {Array.from({ length: 7 }, (_, i) => {
+          const date = addDays(monday, i);
+          const sessions = workouts.filter(w => w.date === date);
+          const main = sessions.find(w => !w.isRestDay) ?? sessions[0];
+          const kind = main ? workoutKind(main) : null;
+          const isToday = date === today;
+          const active = kind !== null && kind !== 'rest';
+          const label = kind ? kindMeta(kind).label : 'Nothing scheduled';
           return (
-            <div
-              key={key}
-              className="flex items-center gap-3 bg-surface-card border border-surface-border rounded-2xl p-4"
+            <li
+              key={date}
+              aria-label={`${fmtCalendarDate(date)}: ${label}${main?.completed ? ', done' : ''}`}
+              className="flex flex-col items-center gap-2"
             >
-              {summary}
-            </div>
-          );
-        }
-
-        return (
-          <div
-            key={key}
-            className={`bg-surface-card border rounded-2xl overflow-hidden transition-colors ${
-              isOpen ? 'border-primary/50' : 'border-surface-border'
-            }`}
-          >
-            <button
-              onClick={() => toggle(key, detailId)}
-              aria-expanded={isOpen}
-              aria-controls={`workout-detail-${key}`}
-              className="flex w-full items-center gap-3 p-4 active:opacity-70 transition-opacity"
-            >
-              {summary}
-              <ChevronDown
-                size={16}
-                className={`text-muted flex-shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-              />
-            </button>
-
-            {isOpen && (
-              <div id={`workout-detail-${key}`} className="border-t border-surface-border px-4 py-3.5">
-                {!detail || detail.status === 'loading' ? (
-                  <div className="space-y-2">
-                    {[0, 1, 2].map(n => (
-                      <div key={n} className="h-4 rounded bg-surface-border animate-pulse" style={{ width: `${90 - n * 20}%` }} />
-                    ))}
-                  </div>
-                ) : detail.status === 'error' ? (
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-xs text-red-400">{detail.message}</p>
-                    <button
-                      onClick={() => loadDetail(detailId)}
-                      className="text-xs text-primary font-medium flex-shrink-0"
-                    >
-                      Retry
-                    </button>
-                  </div>
+              <span className={cn('text-xs', isToday ? 'font-semibold text-primary' : 'text-muted')}>
+                {fmtCalendarDate(date, { weekday: 'narrow' })}
+              </span>
+              <span
+                className={cn(
+                  'flex h-8 w-8 items-center justify-center rounded-full',
+                  isToday && 'ring-2 ring-primary ring-offset-2 ring-offset-surface-card',
+                  main?.completed ? 'bg-primary text-primary-ink' : active ? 'bg-surface-raised' : ''
+                )}
+              >
+                {main?.completed ? (
+                  <Check size={16} strokeWidth={3} aria-hidden />
                 ) : (
-                  <WorkoutSteps workout={detail.workout} />
+                  <span className={cn('rounded-full', active ? `h-2.5 w-2.5 ${kindMeta(kind).bg}` : 'h-1 w-1 bg-faint')} />
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function weekTitle(monday: string, thisMonday: string): string {
+  if (monday === thisMonday) return 'This week';
+  if (monday === addDays(thisMonday, 7)) return 'Next week';
+  const short = { month: 'short', day: 'numeric' } as const;
+  return `${fmtCalendarDate(monday, short)} – ${fmtCalendarDate(addDays(monday, 6), short)}`;
+}
+
+export function ScheduledWorkouts({ today }: { today: string }) {
+  const { data, error, refreshing, reload } = useCachedJson<{ workouts: ScheduledWorkout[] }>('/api/workouts');
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [showEarlier, setShowEarlier] = useState(false);
+
+  const thisMonday = weekStart(today);
+  const weeks = useMemo(() => {
+    const byWeek = new Map<string, ScheduledWorkout[]>();
+    for (const w of data?.workouts ?? []) {
+      const monday = weekStart(w.date);
+      if (monday < thisMonday) continue; // cached copy from an earlier week
+      byWeek.set(monday, [...(byWeek.get(monday) ?? []), w]);
+    }
+    return [...byWeek];
+  }, [data, thisMonday]);
+
+  if (!data) {
+    if (error) return <LoadError message="Couldn’t load your schedule from Garmin." onRetry={() => reload(true)} />;
+    return (
+      <div aria-busy="true">
+        <div className="skeleton h-36 rounded-2xl" />
+        <div className="skeleton mt-6 h-64 rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (weeks.length === 0) {
+    return (
+      <EmptyState title="Nothing scheduled" detail="Your coach can build the week and put it on your Garmin calendar.">
+        <Link href={SCHEDULE_LINK} className="btn-primary">
+          Schedule my week
+        </Link>
+      </EmptyState>
+    );
+  }
+
+  const current = weeks.find(([monday]) => monday === thisMonday)?.[1] ?? [];
+  const earlier = current.filter(w => w.date < today).length;
+
+  return (
+    <div className="space-y-6">
+      <WeekStrip monday={thisMonday} today={today} workouts={current} />
+
+      {error && (
+        <p className="text-sm text-warn" role="status">
+          Couldn’t reach Garmin. Showing the last saved schedule.
+        </p>
+      )}
+
+      {weeks.map(([monday, list], index) => {
+        const isCurrent = monday === thisMonday;
+        const visible = isCurrent && !showEarlier ? list.filter(w => w.date >= today) : list;
+        return (
+          <section key={monday}>
+            <div className="mb-2 flex min-h-[44px] items-center justify-between">
+              <h2 className="font-display text-xl">{weekTitle(monday, thisMonday)}</h2>
+              <div className="flex items-center gap-1">
+                {isCurrent && earlier > 0 && (
+                  <button
+                    onClick={() => setShowEarlier(s => !s)}
+                    className="min-h-[44px] px-2 text-sm font-medium text-primary active:opacity-70"
+                  >
+                    {showEarlier ? 'Hide earlier' : 'Show earlier'}
+                  </button>
+                )}
+                {!isCurrent && runMeters(list) > 0 && (
+                  <span className="text-sm tabular-nums text-muted">{fmtMiles(runMeters(list))} mi</span>
+                )}
+                {index === 0 && (
+                  <button onClick={() => reload(true)} aria-label="Refresh from Garmin" className="btn-icon -mr-2">
+                    <RefreshCw size={18} className={refreshing ? 'animate-spin' : ''} />
+                  </button>
                 )}
               </div>
-            )}
-          </div>
+            </div>
+            <div className="card divide-y divide-surface-border overflow-hidden">
+              {visible.map(w => {
+                const key = rowKey(w, list.indexOf(w));
+                // Today's session opens by itself: it's what the tab is usually for.
+                const open = toggled[key] ?? (w.date === today && !w.completed);
+                return (
+                  <WorkoutRow
+                    key={key}
+                    workout={w}
+                    isToday={w.date === today}
+                    open={open}
+                    onToggle={() => setToggled(t => ({ ...t, [key]: !open }))}
+                  />
+                );
+              })}
+              {visible.length === 0 && <p className="px-4 py-4 text-sm text-muted">Nothing left this week.</p>}
+            </div>
+          </section>
         );
       })}
     </div>

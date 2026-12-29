@@ -1,9 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Activity, Brain, Battery, Moon, RefreshCw, ChevronDown } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, RefreshCw } from 'lucide-react';
+import { LoadError } from '@/components/ui/controls';
+import { sendJson, useCachedJson } from '@/lib/use-cached-json';
+import { cn } from '@/lib/utils';
 
 type Dashboard = {
+  date: string;
   readiness: number | null;
   hrv: number | null;
   sleepScore: number | null;
@@ -11,238 +15,154 @@ type Dashboard = {
   restingHr: number | null;
 };
 
-type MetricKey = 'readiness' | 'hrv' | 'sleep' | 'battery';
+type MetricKey = 'readiness' | 'hrv' | 'sleep' | 'battery' | 'restingHr';
 
-const METRIC_LABELS: Record<MetricKey, string> = {
-  readiness: 'Training Readiness',
-  hrv: 'HRV',
-  sleep: 'Sleep',
-  battery: 'Body Battery',
-};
-
-function readinessLabel(score: number | null): string {
-  if (score === null) return 'No data yet';
-  if (score >= 75) return 'Prime';
-  if (score >= 50) return 'Ready';
-  if (score >= 25) return 'Low';
-  return 'Poor — recover';
+// Bands match Garmin's own. HRV and resting HR stay uncolored on purpose:
+// they only mean something against the athlete's own baseline.
+function readiness(score: number | null): { label: string; color: string } {
+  if (score === null) return { label: 'No reading yet', color: 'text-muted' };
+  if (score >= 75) return { label: 'Prime', color: 'text-primary' };
+  if (score >= 50) return { label: 'Ready', color: 'text-primary' };
+  if (score >= 25) return { label: 'Low', color: 'text-warn' };
+  return { label: 'Poor. Recover today.', color: 'text-danger' };
 }
 
-// Color scales match Garmin's banding so a 23 and a 95 read differently at a
-// glance. HRV is deliberately uncolored — it's meaningful only relative to
-// the athlete's own baseline, so an absolute color scale would mislead.
-function readinessColor(score: number | null): string {
-  if (score === null) return 'text-white';
-  if (score >= 75) return 'text-emerald-400';
-  if (score >= 50) return 'text-yellow-400';
-  if (score >= 25) return 'text-amber-500';
-  return 'text-red-400';
+const band = (value: number | null, good: number, ok: number): string =>
+  value === null ? 'text-muted' : value >= good ? 'text-primary' : value >= ok ? 'text-warn' : 'text-danger';
+
+const show = (v: number | null): string => (v === null ? '–' : String(Math.round(v)));
+
+/** What a number means today, written by the coach on demand. */
+function Insight({ text, failed, onRetry }: { text: string | undefined; failed: boolean; onRetry: () => void }) {
+  if (failed) {
+    return (
+      <button onClick={onRetry} className="min-h-[44px] text-sm font-medium text-primary">
+        Couldn’t explain that one. Try again
+      </button>
+    );
+  }
+  if (text === undefined) {
+    return (
+      <div className="space-y-2.5" aria-busy="true">
+        {[100, 88, 60].map(w => (
+          <div key={w} className="skeleton h-3.5" style={{ width: `${w}%` }} />
+        ))}
+      </div>
+    );
+  }
+  return <p className="text-[15px] leading-relaxed text-body">{text}</p>;
 }
 
-function sleepColor(score: number | null | undefined): string {
-  if (score === null || score === undefined) return '';
-  if (score >= 80) return 'text-emerald-400';
-  if (score >= 60) return 'text-yellow-400';
-  return 'text-red-400';
-}
-
-function batteryColor(level: number | null | undefined): string {
-  if (level === null || level === undefined) return '';
-  if (level >= 75) return 'text-emerald-400';
-  if (level >= 50) return 'text-yellow-400';
-  if (level >= 25) return 'text-amber-500';
-  return 'text-red-400';
-}
-
-export function ReadinessPanel() {
-  const [data, setData] = useState<Dashboard | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  // Set when the service worker served its offline snapshot (x-sw-fetched-at).
-  const [staleAsOf, setStaleAsOf] = useState<string | null>(null);
-
-  // Tapping a tile tells the story of that data point inline — no chat
-  // navigation. Only one metric is expanded at a time; insights are cached
-  // per metric per load so re-tapping doesn't re-fire the request.
-  const [expanded, setExpanded] = useState<MetricKey | null>(null);
+export function ReadinessPanel({ today }: { today: string }) {
+  const { data, error, refreshing, offlineSince, reload } = useCachedJson<Dashboard>('/api/dashboard', {
+    accept: d => d.date === today, // yesterday's readiness would mislead
+  });
+  const [open, setOpen] = useState<MetricKey | null>(null);
   const [insights, setInsights] = useState<Partial<Record<MetricKey, string>>>({});
-  const [insightLoading, setInsightLoading] = useState(false);
-  const [insightError, setInsightError] = useState(false);
+  const [failed, setFailed] = useState<MetricKey | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    setExpanded(null);
-    setInsights({});
-    try {
-      const res = await fetch('/api/dashboard');
-      if (!res.ok) throw new Error('bad status');
-      setStaleAsOf(res.headers.get('x-sw-fetched-at'));
-      setData(await res.json());
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
+  if (!data) {
+    if (error) {
+      return (
+        <div className="card">
+          <LoadError message="Couldn’t reach Garmin." onRetry={() => reload(true)} />
+        </div>
+      );
     }
-  }, []);
+    return <div className="skeleton h-[216px] rounded-2xl" aria-busy="true" />;
+  }
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  const explain = async (metric: MetricKey) => {
+    setFailed(null);
+    try {
+      const { insight } = await sendJson<{ insight: string }>('/api/insight', 'POST', { metric, dashboard: data });
+      setInsights(prev => ({ ...prev, [metric]: insight }));
+    } catch {
+      setFailed(metric);
+    }
+  };
 
-  const fetchInsight = useCallback(
-    async (metric: MetricKey) => {
-      if (!data) return;
-      setInsightLoading(true);
-      setInsightError(false);
-      try {
-        const res = await fetch('/api/insight', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ metric, dashboard: data }),
-        });
-        if (!res.ok) throw new Error('bad status');
-        const json = await res.json();
-        setInsights(prev => ({ ...prev, [metric]: json.insight ?? '' }));
-      } catch {
-        setInsightError(true);
-      } finally {
-        setInsightLoading(false);
-      }
-    },
-    [data]
-  );
+  const toggle = (metric: MetricKey) => {
+    if (open === metric) return setOpen(null);
+    setOpen(metric);
+    if (insights[metric] === undefined) void explain(metric);
+  };
 
-  const toggleMetric = useCallback(
-    (metric: MetricKey) => {
-      if (!data) return;
-      if (expanded === metric) {
-        setExpanded(null);
-        return;
-      }
-      setExpanded(metric);
-      if (insights[metric] === undefined) fetchInsight(metric);
-    },
-    [data, expanded, insights, fetchInsight]
-  );
+  const refresh = () => {
+    setOpen(null);
+    setInsights({});
+    void reload(true);
+  };
 
-  const score = data?.readiness ?? null;
-  const fmt = (v: number | null | undefined) => (v === null || v === undefined ? '—' : String(Math.round(v)));
-
-  const stats: Array<{ key: MetricKey; icon: typeof Brain; label: string; unit: string; value: number | null | undefined; color: string }> = [
-    { key: 'hrv', icon: Brain, label: 'HRV', unit: 'ms', value: data?.hrv, color: '' },
-    { key: 'sleep', icon: Moon, label: 'Sleep', unit: 'score', value: data?.sleepScore, color: sleepColor(data?.sleepScore) },
-    { key: 'battery', icon: Battery, label: 'Battery', unit: '%', value: data?.bodyBattery, color: batteryColor(data?.bodyBattery) },
+  const { label, color } = readiness(data.readiness);
+  const stats: Array<{ key: MetricKey; label: string; unit?: string; value: number | null; color: string }> = [
+    { key: 'hrv', label: 'HRV', unit: 'ms', value: data.hrv, color: '' },
+    { key: 'sleep', label: 'Sleep', value: data.sleepScore, color: band(data.sleepScore, 80, 60) },
+    { key: 'battery', label: 'Battery', unit: '%', value: data.bodyBattery, color: band(data.bodyBattery, 50, 25) },
+    { key: 'restingHr', label: 'Rest HR', value: data.restingHr, color: '' },
   ];
+  const insight = open && (
+    <Insight text={insights[open]} failed={failed === open} onRetry={() => explain(open)} />
+  );
 
   return (
-    <>
-      {/* Offline snapshot notice */}
-      {staleAsOf && (
-        <div className="bg-amber-950/50 border border-amber-800/50 rounded-xl px-3 py-2 text-xs text-amber-400">
-          Offline — showing data from{' '}
-          {new Date(staleAsOf).toLocaleString('en-US', {
+    <section className="card overflow-hidden" aria-label="Readiness">
+      {offlineSince && (
+        <p className="border-b border-surface-border px-4 py-2.5 text-[13px] text-warn">
+          Offline. Showing data from{' '}
+          {new Date(offlineSince).toLocaleString('en-US', {
             timeZone: 'America/Chicago',
             month: 'short',
             day: 'numeric',
             hour: 'numeric',
             minute: '2-digit',
           })}
-          . Tap refresh when you&apos;re back online.
-        </div>
+          .
+        </p>
       )}
 
-      {/* Readiness card */}
-      <div className="bg-surface-card border border-surface-border rounded-2xl p-5">
-        <div className="flex items-center justify-between mb-1">
-          <span className="text-muted text-xs font-medium tracking-wide uppercase">Training Readiness</span>
-          <button
-            onClick={e => {
-              e.stopPropagation();
-              load();
-            }}
-            aria-label="Refresh"
-            className="text-muted active:text-primary transition-colors"
-          >
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-          </button>
-        </div>
-
-        {error ? (
-          <button onClick={load} className="flex items-end gap-3 mt-3 text-left">
-            <Activity size={20} className="text-red-400 mb-1" />
-            <p className="text-sm text-red-400 pb-1">Couldn&apos;t reach Garmin — tap to retry</p>
-          </button>
-        ) : loading && !data ? (
-          <div className="flex items-end gap-3 mt-3">
-            <div className="h-12 w-16 rounded-lg bg-surface-border animate-pulse" />
-            <div className="h-4 w-24 rounded bg-surface-border animate-pulse mb-2" />
-          </div>
-        ) : (
-          <button
-            onClick={() => toggleMetric('readiness')}
-            className="flex items-end gap-3 mt-3 w-full text-left active:opacity-70 transition-opacity"
-          >
-            <div className={`text-5xl font-bold ${readinessColor(score)}`}>{fmt(score)}</div>
-            <p className="text-sm text-muted pb-1 flex-1">{readinessLabel(score)}</p>
-            <ChevronDown
-              size={16}
-              className={`text-muted mb-2 transition-transform ${expanded === 'readiness' ? 'rotate-180' : ''}`}
-            />
-          </button>
-        )}
+      <div className="flex items-start">
+        <button
+          onClick={() => toggle('readiness')}
+          aria-expanded={open === 'readiness'}
+          className="flex flex-1 items-end gap-3 p-4 text-left active:opacity-70"
+        >
+          <span className={cn('font-display text-[76px] leading-[0.78] tabular-nums', color)}>{show(data.readiness)}</span>
+          <span>
+            <span className="block font-medium">{label}</span>
+            <span className="flex items-center gap-1 text-sm text-muted">
+              Training readiness
+              <ChevronDown
+                size={16}
+                aria-hidden
+                className={cn('text-faint transition-transform', open === 'readiness' && 'rotate-180')}
+              />
+            </span>
+          </span>
+        </button>
+        <button onClick={refresh} aria-label="Refresh from Garmin" className="btn-icon mr-1 mt-1">
+          <RefreshCw size={18} className={refreshing ? 'animate-spin' : ''} />
+        </button>
       </div>
+      {open === 'readiness' && <div className="px-4 pb-4">{insight}</div>}
 
-      {/* Stat chips */}
-      <div className="grid grid-cols-3 gap-3">
-        {stats.map(({ key, icon: Icon, label, unit, value, color }) => (
+      <div className="grid grid-cols-4 divide-x divide-surface-border border-t border-surface-border">
+        {stats.map(s => (
           <button
-            key={key}
-            onClick={() => toggleMetric(key)}
-            disabled={!data}
-            className={`bg-surface-card border rounded-xl p-3 text-center transition-colors ${
-              expanded === key ? 'border-primary' : 'border-surface-border'
-            }`}
+            key={s.key}
+            onClick={() => toggle(s.key)}
+            aria-expanded={open === s.key}
+            className={cn('px-1 py-3 text-center transition-colors', open === s.key && 'bg-surface-raised')}
           >
-            <Icon size={16} className="text-muted mx-auto mb-1.5" />
-            <p className="text-xs text-muted">{label}</p>
-            <p className={`text-xl font-semibold mt-0.5 ${color}`}>
-              {loading && !data ? (
-                <span className="inline-block h-5 w-8 rounded bg-surface-border animate-pulse align-middle" />
-              ) : (
-                fmt(value)
-              )}
-            </p>
-            <p className="text-xs text-muted">{unit}</p>
+            <span className={cn('font-display block text-2xl leading-none tabular-nums', s.color)}>
+              {show(s.value)}
+              {s.unit && s.value !== null && <span className="text-sm text-muted"> {s.unit}</span>}
+            </span>
+            <span className="mt-1.5 block text-xs text-muted">{s.label}</span>
           </button>
         ))}
       </div>
-
-      {/* "Tell the story" panel — expands inline under the tiles, never
-          navigates to chat. */}
-      {expanded && (
-        <div className="bg-surface-card border border-surface-border rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-medium uppercase tracking-wide text-primary">{METRIC_LABELS[expanded]}</span>
-            <button onClick={() => setExpanded(null)} className="text-muted text-xs active:text-primary transition-colors">
-              Close
-            </button>
-          </div>
-          {insightLoading ? (
-            <div className="space-y-2">
-              <div className="h-3 w-full rounded bg-surface-border animate-pulse" />
-              <div className="h-3 w-5/6 rounded bg-surface-border animate-pulse" />
-              <div className="h-3 w-3/4 rounded bg-surface-border animate-pulse" />
-            </div>
-          ) : insightError ? (
-            <button onClick={() => fetchInsight(expanded)} className="text-sm text-red-400">
-              Couldn&apos;t generate an insight — tap to retry
-            </button>
-          ) : (
-            <p className="text-sm text-gray-300 leading-relaxed">{insights[expanded]}</p>
-          )}
-        </div>
-      )}
-    </>
+      {open && open !== 'readiness' && <div className="border-t border-surface-border p-4">{insight}</div>}
+    </section>
   );
 }

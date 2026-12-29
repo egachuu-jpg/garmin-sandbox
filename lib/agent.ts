@@ -18,6 +18,7 @@ import { getAllTools, executeTool } from './mcp-client';
 import { getCoachSystemPrompt } from './coach-prompt';
 import { query, queryOne } from './db';
 import { SYNTHETIC_TOOLS, loadMemories } from './coach-tools';
+import { compactToolText, isToolErrorText } from './mcp-result';
 
 export const COACH_MODEL = 'claude-sonnet-4-6';
 
@@ -49,7 +50,6 @@ export type DBMessage = {
   // content + interleaved tool_result messages) so multi-step tool turns replay
   // correctly. `unknown` because legacy rows hold ContentBlock[] instead.
   raw_content: unknown;
-  tool_calls: Array<{ id: string; name: string; result: string }> | null;
 };
 
 export function isMessageParamList(raw: unknown): raw is Anthropic.MessageParam[] {
@@ -209,31 +209,31 @@ function withMessageCacheBreakpoint(messages: Anthropic.MessageParam[]): Anthrop
 // The agentic loop
 
 export async function runCoachTurn(
-  conversationId: string,
-  userText: string,
+  { conversationId, messageId, text: userText }: { conversationId: string; messageId: string; text: string },
   send: SendEvent
 ): Promise<void> {
-  // Upsert conversation + save the user message before anything can fail, so
-  // even a total API outage leaves the question in the log.
-  await query(
-    `INSERT INTO conversations (id, title, updated_at)
-     VALUES ($1, $2, NOW())
-     ON CONFLICT (id) DO UPDATE SET updated_at = NOW()`,
-    [conversationId, userText.slice(0, 60)]
-  );
-  await query(
-    `INSERT INTO messages (conversation_id, role, text, raw_content)
-     VALUES ($1, 'user', $2, $3)`,
-    [conversationId, userText, JSON.stringify([{ type: 'text', text: userText }])]
-  );
-
-  const history = await query<DBMessage>(
-    `SELECT role, text, raw_content, tool_calls FROM messages
-     WHERE conversation_id = $1 ORDER BY created_at ASC`,
-    [conversationId]
-  );
-
-  const [mcpTools, memories] = await Promise.all([getAllTools(), loadMemories()]);
+  // Save the question first, before anything can fail, so even a total API
+  // outage leaves it in the log. Tool listing and memory don't depend on it, so
+  // they run alongside.
+  const saveAndLoadHistory = async () => {
+    await query(
+      `INSERT INTO conversations (id, title, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (id) DO UPDATE SET updated_at = NOW()`,
+      [conversationId, userText.slice(0, 60)]
+    );
+    await query(
+      `INSERT INTO messages (id, conversation_id, role, text, raw_content)
+       VALUES ($1, $2, 'user', $3, $4)`,
+      [messageId, conversationId, userText, JSON.stringify([{ type: 'text', text: userText }])]
+    );
+    return query<DBMessage>(
+      `SELECT role, text, raw_content FROM messages
+       WHERE conversation_id = $1 ORDER BY created_at ASC`,
+      [conversationId]
+    );
+  };
+  const [history, mcpTools, memories] = await Promise.all([saveAndLoadHistory(), getAllTools(), loadMemories()]);
   const syntheticByName = new Map(SYNTHETIC_TOOLS.map(t => [t.definition.name, t]));
   const tools = [...(mcpTools as Anthropic.Tool[]), ...SYNTHETIC_TOOLS.map(t => t.definition)];
   const systemPrompt = getCoachSystemPrompt(memories);
@@ -260,7 +260,8 @@ export async function runCoachTurn(
   const assistantRowId = assistantRow!.id;
 
   let assistantText = '';
-  const allToolCalls: Array<{ id: string; name: string; result: string }> = [];
+  // UI summary only. The results themselves live in raw_content.
+  const allToolCalls: Array<{ id: string; name: string; status: 'done' | 'error' }> = [];
   // The full assistant turn (assistant content + interleaved tool_result
   // messages) — persisted after every round so a crash can't hide side effects.
   const turnMessages: Anthropic.MessageParam[] = [];
@@ -290,6 +291,12 @@ export async function runCoachTurn(
         if (event.type === 'content_block_start') {
           if (event.content_block.type === 'text') {
             currentBlock = { type: 'text', text: '' };
+            // Text resumes after a tool round: without a break the two runs
+            // read as one word ("…your data.Solid week").
+            if (assistantText && !/\s$/.test(assistantText)) {
+              assistantText += '\n\n';
+              send({ type: 'text', content: '\n\n' });
+            }
           } else if (event.content_block.type === 'tool_use') {
             currentBlock = {
               type: 'tool_use',
@@ -357,21 +364,21 @@ export async function runCoachTurn(
         const toolResults = await Promise.all(
           toolUseBlocks.map(async block => {
             let result: string;
+            let status: 'done' | 'error' = 'done';
             try {
+              const input = block.input as Record<string, unknown>;
               const synthetic = syntheticByName.get(block.name);
-              if (synthetic) {
-                result = await synthetic.execute(block.input as Record<string, unknown>);
-              } else {
-                const raw = await executeTool(block.name, block.input as Record<string, unknown>);
-                result = JSON.stringify(raw);
-              }
-              send({ type: 'tool_done', name: block.name, id: block.id });
+              result = synthetic
+                ? await synthetic.execute(input)
+                : compactToolText(await executeTool(block.name, input));
+              if (isToolErrorText(result)) status = 'error';
             } catch (err) {
               result = `Error: ${String(err)}`;
-              send({ type: 'tool_error', name: block.name, id: block.id });
+              status = 'error';
             }
+            send({ type: status === 'done' ? 'tool_done' : 'tool_error', name: block.name, id: block.id });
 
-            allToolCalls.push({ id: block.id, name: block.name, result });
+            allToolCalls.push({ id: block.id, name: block.name, status });
             return {
               type: 'tool_result' as const,
               tool_use_id: block.id,

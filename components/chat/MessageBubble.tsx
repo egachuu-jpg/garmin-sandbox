@@ -1,137 +1,114 @@
+import { memo, useState } from 'react';
+import { Check, ChevronDown, LoaderCircle, RotateCcw, X } from 'lucide-react';
+import type { ToolCall } from '@/lib/messages';
 import { cn } from '@/lib/utils';
 import { Markdown } from './Markdown';
+import { toolLabel } from './tool-labels';
+import type { Message } from './useCoachChat';
 
-export type ToolCall = {
-  id: string;
-  name: string;
-  status: 'pending' | 'done' | 'error';
-};
-
-export type Message = {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  toolCalls?: ToolCall[];
-  streaming?: boolean;
-  error?: boolean;   // failed turn — render retry affordance
-};
-
-// Keys must match the base tool names in COACH_TOOLS (lib/mcp-client.ts) or the
-// synthetic tools in lib/coach-tools.ts — anything unmatched falls back to the
-// de-underscored raw name in toolLabel().
-const TOOL_LABELS: Record<string, string> = {
-  // Synthetic (app) tools
-  remember: 'Saving to memory',
-  suggest_route: 'Suggesting route',
-  // Activities
-  get_activities: 'Activities',
-  get_activities_by_date: 'Activities',
-  get_activity: 'Activity detail',
-  get_activity_splits: 'Activity splits',
-  get_activity_weather: 'Activity weather',
-  get_activity_gear: 'Activity gear',
-  // Training metrics
-  get_training_readiness: 'Training readiness',
-  get_morning_training_readiness: 'Training readiness',
-  get_training_status: 'Training status',
-  get_hrv_data: 'HRV data',
-  get_hrv_trend: 'HRV trend',
-  get_vo2max_trend: 'VO2max',
-  get_training_load_trend: 'Training load',
-  get_race_predictions: 'Race predictions',
-  get_personal_record: 'Personal records',
-  // Recovery / wellness
-  get_sleep_data: 'Sleep data',
-  get_sleep_summary: 'Sleep summary',
-  get_body_battery: 'Body battery',
-  get_rhr_day: 'Resting HR',
-  get_stress_summary: 'Stress data',
-  get_steps_data: 'Steps',
-  // Workouts
-  get_workouts: 'Workouts',
-  get_scheduled_workouts: 'Scheduled workouts',
-  upload_workout: 'Uploading workout',
-  schedule_workout: 'Scheduling workout',
-  unschedule_workout: 'Unscheduling workout',
-  // Gear
-  get_gear: 'Gear list',
-};
-
-function toolLabel(fullName: string): string {
-  const shortName = fullName.split('__').pop() ?? fullName;
-  return TOOL_LABELS[shortName] ?? shortName.replace(/_/g, ' ');
-}
-
-export function MessageBubble({ message, onRetry }: { message: Message; onRetry?: () => void }) {
-  const isUser = message.role === 'user';
+// What the coach looked up, folded to one line: the current lookup while it
+// works, then a count that opens into the list.
+function ToolActivity({ calls }: { calls: ToolCall[] }) {
+  const [open, setOpen] = useState(false);
+  const running = calls.filter(c => c.status === 'pending');
+  const failed = calls.filter(c => c.status === 'error').length;
 
   return (
-    <div className={cn('flex', isUser ? 'justify-end' : 'justify-start')}>
-      <div className={cn('max-w-[85%] space-y-2', isUser ? 'flex flex-col items-end' : 'flex flex-col items-start')}>
-
-        {/* Tool call chips */}
-        {!isUser && message.toolCalls && message.toolCalls.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {message.toolCalls.map(tc => (
-              <span
-                key={tc.id}
-                className={cn(
-                  'inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border font-medium',
-                  tc.status === 'pending' && 'bg-yellow-950/60 border-yellow-800/50 text-yellow-400',
-                  tc.status === 'done'    && 'bg-emerald-950/60 border-emerald-800/50 text-emerald-400',
-                  tc.status === 'error'   && 'bg-red-950/60 border-red-800/50 text-red-400'
-                )}
-              >
-                <span className={tc.status === 'pending' ? 'animate-spin inline-block' : ''}>
-                  {tc.status === 'pending' ? '⟳' : tc.status === 'done' ? '✓' : '✗'}
-                </span>
-                {toolLabel(tc.name)}
-              </span>
-            ))}
-          </div>
+    <div className="text-[13px] text-muted">
+      <button
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        className="-my-1.5 flex min-h-[36px] items-center gap-1.5 active:text-fg"
+      >
+        {running.length > 0 ? (
+          <>
+            <LoaderCircle size={14} className="animate-spin text-primary" aria-hidden />
+            <span>{toolLabel(running[0].name)}…</span>
+          </>
+        ) : (
+          <>
+            <Check size={14} className="text-primary" aria-hidden />
+            <span>
+              {calls.length === 1 ? toolLabel(calls[0].name) : `${calls.length} lookups`}
+              {failed > 0 && <span className="text-danger"> · {failed} failed</span>}
+            </span>
+          </>
         )}
-
-        {/* Bubble */}
-        {(message.text || message.streaming) && (
-          <div
-            className={cn(
-              'px-4 py-3 rounded-2xl text-sm leading-relaxed',
-              isUser
-                ? 'bg-primary text-white rounded-tr-sm whitespace-pre-wrap'
-                : 'bg-surface-card border border-surface-border text-gray-100 rounded-tl-sm'
-            )}
-          >
-            {isUser ? message.text : message.text && <Markdown>{message.text}</Markdown>}
-
-            {/* Loading dots when no text yet */}
-            {message.streaming && !message.text && (
-              <span className="inline-flex gap-1 items-center h-4">
-                {[0, 150, 300].map(delay => (
-                  <span
-                    key={delay}
-                    className="w-1.5 h-1.5 bg-muted rounded-full animate-bounce"
-                    style={{ animationDelay: `${delay}ms` }}
-                  />
-                ))}
-              </span>
-            )}
-
-            {/* Cursor while streaming */}
-            {message.streaming && message.text && (
-              <span className="inline-block w-0.5 h-4 bg-primary animate-pulse ml-0.5 align-text-bottom" />
-            )}
-
-            {message.error && onRetry && (
-              <button
-                onClick={onRetry}
-                className="mt-2 min-h-[44px] px-4 rounded-xl border border-surface-border text-sm font-medium text-gray-200 active:bg-surface-border transition-colors"
-              >
-                Try again
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+        <ChevronDown size={14} className={cn('transition-transform', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open && (
+        <ul className="mb-1 mt-1 space-y-1.5 border-l border-surface-border pl-3">
+          {calls.map(c => (
+            <li key={c.id} className="flex items-center gap-1.5">
+              {c.status === 'pending' ? (
+                <LoaderCircle size={12} className="animate-spin" aria-label="Running" />
+              ) : c.status === 'error' ? (
+                <X size={12} className="text-danger" aria-label="Failed" />
+              ) : (
+                <Check size={12} className="text-primary" aria-label="Done" />
+              )}
+              {toolLabel(c.name)}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
+
+function TypingDots() {
+  return (
+    <span className="inline-flex h-6 items-center gap-1" role="status" aria-label="Coach is thinking">
+      {[0, 150, 300].map(delay => (
+        <span
+          key={delay}
+          className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+// Memoized so a streaming reply re-renders one bubble, not the whole transcript.
+export const MessageBubble = memo(function MessageBubble({
+  message,
+  onRetry,
+}: {
+  message: Message;
+  onRetry?: () => void;
+}) {
+  if (message.role === 'user') {
+    return (
+      <div className="flex justify-end">
+        <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-surface-raised px-4 py-2.5 text-[15px] leading-relaxed">
+          {message.text}
+        </p>
+      </div>
+    );
+  }
+
+  const working = message.toolCalls.some(c => c.status === 'pending');
+  return (
+    <div className="space-y-2">
+      {message.toolCalls.length > 0 && <ToolActivity calls={message.toolCalls} />}
+
+      {message.text ? (
+        <div className={cn('break-words text-[15px] leading-relaxed', message.error ? 'text-muted' : 'text-body')}>
+          <Markdown>{message.text}</Markdown>
+        </div>
+      ) : (
+        message.streaming && !working && <TypingDots />
+      )}
+      {message.stopped && (
+        <p className="text-[13px] text-muted">Stopped. The full reply will appear here once it’s ready.</p>
+      )}
+
+      {message.error && onRetry && (
+        <button onClick={onRetry} className="btn-quiet">
+          <RotateCcw size={16} aria-hidden /> Try again
+        </button>
+      )}
+    </div>
+  );
+});

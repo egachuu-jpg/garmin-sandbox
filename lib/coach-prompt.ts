@@ -68,7 +68,7 @@ const ATHLETE_PROFILE = `You are a world-class AI running coach. Here is your at
 
 // Computed fresh on every request so the coach always knows the real date and
 // where it falls in the 17-week plan (Week 1 Day 1 = Mon, June 22, 2026).
-function getTrainingContext(): string {
+export function getTrainingContext(): string {
   const { todayLabel, dayName, daysSinceStart, daysToRace } = getPlanContext();
 
   let phase: string;

@@ -5,7 +5,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { query, queryOne } from './db';
 import { suggestRoutes } from './route-suggest';
-import { getPlanContext } from './training';
+import { chicagoToday } from './training';
+import { METERS_PER_MILE, toFeet } from './format';
 import type { MemoryNote } from './coach-prompt';
 
 export type SyntheticTool = {
@@ -96,7 +97,7 @@ const suggestRoute: SyntheticTool = {
     }
 
     const sport = input.sport === 'cycling' ? 'cycling' : 'running';
-    const date = input.date ?? getPlanContext().startOfTodayUTC.toISOString().split('T')[0];
+    const date = input.date ?? chicagoToday();
     const prefs = {
       surface: (['trails', 'roads', 'mixed'].includes(input.surface ?? '') ? input.surface : 'mixed') as 'trails' | 'roads' | 'mixed',
       elevation: (['flat', 'hilly', 'any'].includes(input.elevation ?? '') ? input.elevation : 'any') as 'flat' | 'hilly' | 'any',
@@ -106,7 +107,7 @@ const suggestRoute: SyntheticTool = {
 
     const result = await suggestRoutes({
       sport,
-      distanceMeters: (input.distance_miles ?? 5) * 1609.34,
+      distanceMeters: (input.distance_miles ?? 5) * METERS_PER_MILE,
       date,
       start: { lat: place.lat, lng: place.lng },
       prefs,
@@ -136,8 +137,8 @@ const suggestRoute: SyntheticTool = {
       windy: result.windy,
       candidates: result.candidates.map(c => ({
         name: c.name,
-        distance_miles: +(c.distanceMeters / 1609.34).toFixed(1),
-        climb_feet: Math.round(c.ascentMeters * 3.281),
+        distance_miles: +(c.distanceMeters / METERS_PER_MILE).toFixed(1),
+        climb_feet: toFeet(c.ascentMeters),
         explanation: c.explanation,
       })),
       saved_route: { id: saved?.id, name: `${best.name} — ${date}` },

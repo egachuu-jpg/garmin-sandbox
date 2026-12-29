@@ -1,42 +1,31 @@
 'use client';
 
 import { useState } from 'react';
-import { GearList } from '@/components/workouts/GearList';
+import dynamic from 'next/dynamic';
+import { Segmented } from '@/components/ui/controls';
 import { ScheduledWorkouts } from '@/components/workouts/ScheduledWorkouts';
-import { PlanOverview } from './PlanOverview';
 
-export type TrainingTab = 'schedule' | 'plan' | 'gear';
+// Schedule is what people come for; the other two load when opened.
+const PlanOverview = dynamic(() => import('./PlanOverview').then(m => m.PlanOverview));
+const GearList = dynamic(() => import('@/components/workouts/GearList').then(m => m.GearList));
 
-const TABS: Array<{ key: TrainingTab; label: string }> = [
-  { key: 'schedule', label: 'Schedule' },
-  { key: 'plan', label: 'Plan' },
-  { key: 'gear', label: 'Gear' },
-];
+const TABS = [
+  ['schedule', 'Schedule'],
+  ['plan', 'Plan'],
+  ['gear', 'Gear'],
+] as const;
 
-export function TrainingTabs({ initialTab }: { initialTab: TrainingTab }) {
+type TrainingTab = (typeof TABS)[number][0];
+
+export function TrainingTabs({ initialTab, today }: { initialTab: TrainingTab; today: string }) {
   const [tab, setTab] = useState<TrainingTab>(initialTab);
 
   return (
     <>
-      <div className="px-4 mt-2 mb-4">
-        <div className="flex bg-surface-card rounded-xl p-1 border border-surface-border">
-          {TABS.map(t => (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors ${
-                tab === t.key ? 'bg-primary text-white' : 'text-muted'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+      <div className="mb-5">
+        <Segmented label="Training view" options={TABS} value={tab} onChange={setTab} />
       </div>
-
-      <div className="flex-1 px-4">
-        {tab === 'schedule' ? <ScheduledWorkouts /> : tab === 'plan' ? <PlanOverview /> : <GearList />}
-      </div>
+      {tab === 'schedule' ? <ScheduledWorkouts today={today} /> : tab === 'plan' ? <PlanOverview /> : <GearList />}
     </>
   );
 }

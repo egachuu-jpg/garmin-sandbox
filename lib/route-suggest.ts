@@ -10,14 +10,15 @@
 
 import {
   destinationPoint,
+  lateHeadwindFraction,
   pathDistanceMeters,
-  windExposure,
   type LngLat,
 } from './geo';
 import { orsDirections, orsRoundTrip, type OrsRoute, type RoutePrefs, type Sport } from './ors';
+import { METERS_PER_MILE, toFeet } from './format';
 import { getWindForecast, WINDY_THRESHOLD_MPH, type WindForecast } from './wind';
 
-export type RouteCandidate = {
+type RouteCandidate = {
   name: string;
   /** GeoJSON LineString ([lng,lat,ele] coords) ready for the map. */
   geojson: { type: 'LineString'; coordinates: LngLat[] };
@@ -45,8 +46,6 @@ export type SuggestParams = {
   start: { lat: number; lng: number };
   prefs: RoutePrefs;
 };
-
-const MI = 1609.34;
 
 // Straight-line → path-distance fudge for out-and-back targeting: real paths
 // wander, so aim the crow-flies leg short of half the target distance.
@@ -84,8 +83,8 @@ function climbScore(route: OrsRoute, pref: RoutePrefs['elevation']): number {
 }
 
 function fmt(route: OrsRoute): string {
-  const mi = (route.distanceMeters / MI).toFixed(1);
-  const ft = Math.round(route.ascentMeters * 3.281);
+  const mi = (route.distanceMeters / METERS_PER_MILE).toFixed(1);
+  const ft = toFeet(route.ascentMeters);
   return `${mi} mi · ${ft} ft of climb`;
 }
 
@@ -99,8 +98,7 @@ function windSentence(
   const base = `Wind ${wind.speedMph} mph from the ${wind.directionLabel} (gusts ${wind.gustMph})`;
   if (!windy) return `${base} — light enough to ignore.`;
   if (intoWind) return `${base} — routed headwind-out so you get the tailwind home.`;
-  const exp = windExposure(route.coordinates, wind.directionDeg);
-  const lateShare = Math.round(exp.lateHeadwindFraction * 100);
+  const lateShare = Math.round(lateHeadwindFraction(route.coordinates, wind.directionDeg) * 100);
   return lateShare <= 25
     ? `${base} — this loop keeps late-route headwind to ~${lateShare}% of the back half.`
     : `${base} — expect headwind on ~${lateShare}% of the back half.`;
@@ -194,7 +192,7 @@ export async function suggestRoutes(params: SuggestParams): Promise<SuggestResul
         ? 0.5
         : intoWind
           ? 1 // headwind-out is exactly what we want on a windy day
-          : 1 - windExposure(route.coordinates, wind.directionDeg).lateHeadwindFraction;
+          : 1 - lateHeadwindFraction(route.coordinates, wind.directionDeg);
 
     const score =
       0.5 * distanceScore(route.distanceMeters, params.distanceMeters) +

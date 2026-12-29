@@ -17,10 +17,14 @@
  *    /api route passes through untouched.
  */
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGE_CACHE = `pages-${VERSION}`;
 const DATA_CACHE = `data-${VERSION}`;
+
+// Each deploy adds a new set of hashed files and nothing ever asks for the old
+// ones again. Keep the newest entries: comfortably more than one build's worth.
+const MAX_STATIC_ENTRIES = 120;
 
 self.addEventListener('install', () => {
   // Safe to activate immediately: nothing here couples to a specific build
@@ -35,6 +39,8 @@ self.addEventListener('activate', event => {
       for (const name of await caches.keys()) {
         if (!keep.has(name)) await caches.delete(name);
       }
+      // Let page requests start while the worker is still booting.
+      await self.registration.navigationPreload?.enable();
       await self.clients.claim();
       // Best-effort pre-warm of the home shell (cacheable only if the session
       // cookie is valid — a login redirect is filtered out by cachePage).
@@ -57,13 +63,15 @@ async function cachePage(request, res) {
   const url = new URL(request.url);
   if (url.pathname === '/login') return; // never treat login as the shell
   const cache = await caches.open(PAGE_CACHE);
-  await cache.put(request, res.clone());
+  await cache.put(request, res);
 }
 
-async function networkFirstPage(request) {
+async function networkFirstPage(event) {
+  const { request } = event;
   try {
-    const res = await fetch(request);
-    await cachePage(request, res);
+    const res = (await event.preloadResponse) || (await fetch(request));
+    // Cache on the side: the page shouldn't wait for a disk write.
+    event.waitUntil(cachePage(request, res.clone()));
     return res;
   } catch {
     const cache = await caches.open(PAGE_CACHE);
@@ -79,23 +87,31 @@ async function networkFirstPage(request) {
       return Response.redirect('/', 302);
     }
     return new Response(
-      '<!doctype html><meta name="viewport" content="width=device-width"><body style="background:#0f0f0f;color:#9ca3af;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><p>Offline — reconnect and try again.</p></body>',
+      '<!doctype html><meta name="viewport" content="width=device-width"><body style="background:#0d1211;color:#9ca3af;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><p>Offline — reconnect and try again.</p></body>',
       { status: 503, headers: { 'Content-Type': 'text/html' } }
     );
   }
 }
 
-async function cacheFirstStatic(request) {
+async function putStatic(cache, request, res) {
+  await cache.put(request, res);
+  const keys = await cache.keys(); // oldest first
+  await Promise.all(keys.slice(0, -MAX_STATIC_ENTRIES).map(k => cache.delete(k)));
+}
+
+async function cacheFirstStatic(event) {
+  const { request } = event;
   const cache = await caches.open(STATIC_CACHE);
   const hit = await cache.match(request);
   if (hit) return hit;
   const res = await fetch(request);
-  if (cacheable(res)) await cache.put(request, res.clone());
+  if (cacheable(res)) event.waitUntil(putStatic(cache, request, res.clone()));
   return res;
 }
 
 async function networkFirstDashboard(request) {
   const cache = await caches.open(DATA_CACHE);
+  const key = '/api/dashboard'; // one snapshot, whether or not ?refresh was asked for
   try {
     // no-store: the response has no Cache-Control, so without this the
     // browser's HTTP cache can "succeed" offline with an unstamped copy,
@@ -107,11 +123,11 @@ async function networkFirstDashboard(request) {
       const body = await res.clone().arrayBuffer();
       const headers = new Headers(res.headers);
       headers.set('x-sw-fetched-at', new Date().toISOString());
-      await cache.put(request, new Response(body, { status: 200, headers }));
+      await cache.put(key, new Response(body, { status: 200, headers }));
     }
     return res;
   } catch {
-    const hit = await cache.match(request);
+    const hit = await cache.match(key);
     return (
       hit ||
       new Response(JSON.stringify({ error: 'offline' }), {
@@ -130,7 +146,7 @@ self.addEventListener('fetch', event => {
   if ((request.headers.get('accept') || '').includes('text/event-stream')) return;
 
   if (url.pathname.startsWith('/_next/static/')) {
-    event.respondWith(cacheFirstStatic(request));
+    event.respondWith(cacheFirstStatic(event));
     return;
   }
   if (url.pathname === '/api/dashboard') {
@@ -139,7 +155,7 @@ self.addEventListener('fetch', event => {
   }
   if (url.pathname.startsWith('/api/')) return; // network only — no exceptions
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirstPage(request));
+    event.respondWith(networkFirstPage(event));
   }
   // Everything else (manifest, icons, non-navigation GETs): default handling.
 });

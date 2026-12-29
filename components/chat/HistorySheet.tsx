@@ -2,100 +2,65 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { History, X, MessageCircle } from 'lucide-react';
+import { History } from 'lucide-react';
+import { LoadError } from '@/components/ui/controls';
+import { Sheet } from '@/components/ui/Sheet';
+import { fmtDay } from '@/lib/format';
+import { chicagoToday } from '@/lib/training';
+import { useCachedJson } from '@/lib/use-cached-json';
+import { cn } from '@/lib/utils';
 
-type Conversation = {
-  id: string;
-  title: string | null;
-  updated_at: string;
-  message_count: string;
-};
+type Conversation = { id: string; title: string | null; updated_at: string };
 
-function fmtWhen(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', {
-    timeZone: 'America/Chicago',
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
+function HistoryList({ currentId, onPick }: { currentId: string; onPick: () => void }) {
+  const { data, error, reload } = useCachedJson<Conversation[]>('/api/conversations');
+
+  if (!data) {
+    if (error) return <LoadError message="Couldn’t load your past chats." onRetry={() => reload()} />;
+    return (
+      <div className="space-y-2">
+        {[0, 1, 2, 3].map(i => (
+          <div key={i} className="skeleton h-14" />
+        ))}
+      </div>
+    );
+  }
+  if (data.length === 0) return <p className="py-8 text-center text-sm text-muted">Your chats will show up here.</p>;
+
+  const today = chicagoToday();
+  return (
+    <ul className="divide-y divide-surface-border">
+      {data.map(c => (
+        <li key={c.id}>
+          <Link
+            href={`/chat?id=${c.id}`}
+            prefetch={false}
+            onClick={onPick}
+            aria-current={c.id === currentId ? 'true' : undefined}
+            className="flex min-h-[56px] items-center justify-between gap-4 py-2.5 active:opacity-70"
+          >
+            <span className={cn('truncate text-[15px]', c.id === currentId && 'font-medium text-primary')}>
+              {c.title || 'Untitled chat'}
+            </span>
+            <span className="flex-shrink-0 text-xs text-muted">{fmtDay(chicagoToday(new Date(c.updated_at)), today)}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
-// Header button + bottom sheet for browsing past conversations. Fetched on
-// open (not mount) so the chat page doesn't pay for it until it's wanted.
 export function HistorySheet({ currentId }: { currentId: string }) {
   const [open, setOpen] = useState(false);
-  const [conversations, setConversations] = useState<Conversation[] | null>(null);
-  const [error, setError] = useState(false);
-
-  const openSheet = async () => {
-    setOpen(true);
-    setError(false);
-    try {
-      const res = await fetch('/api/conversations');
-      if (!res.ok) throw new Error('bad status');
-      setConversations(await res.json());
-    } catch {
-      setError(true);
-    }
-  };
-
   return (
     <>
-      <button
-        onClick={openSheet}
-        aria-label="Chat history"
-        className="p-2 -m-2 text-muted active:text-primary transition-colors"
-      >
-        <History size={18} />
+      <button onClick={() => setOpen(true)} aria-label="Past chats" className="btn-icon">
+        <History size={20} />
       </button>
-
       {open && (
-        <div className="fixed inset-0 z-[60] bg-black/60 flex items-end justify-center" onClick={() => setOpen(false)}>
-          <div
-            className="w-full max-w-md bg-surface-card border-t border-surface-border rounded-t-2xl p-4 pb-8 max-h-[70vh] flex flex-col"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-medium">Past conversations</p>
-              <button onClick={() => setOpen(false)} aria-label="Close" className="p-2 -m-2 text-muted">
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="overflow-y-auto space-y-2">
-              {error ? (
-                <p className="text-sm text-red-400 py-4 text-center">Couldn&apos;t load history</p>
-              ) : conversations === null ? (
-                <div className="space-y-2">
-                  {[0, 1, 2].map(i => (
-                    <div key={i} className="h-14 rounded-xl bg-surface-border animate-pulse" />
-                  ))}
-                </div>
-              ) : conversations.length === 0 ? (
-                <p className="text-sm text-muted py-4 text-center">No conversations yet</p>
-              ) : (
-                conversations.map(c => (
-                  <Link
-                    key={c.id}
-                    href={`/chat?id=${c.id}`}
-                    onClick={() => setOpen(false)}
-                    className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
-                      c.id === currentId ? 'border-primary bg-primary/10' : 'border-surface-border'
-                    }`}
-                  >
-                    <MessageCircle size={16} className="text-muted flex-shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm truncate">{c.title || 'Untitled chat'}</p>
-                      <p className="text-xs text-muted mt-0.5">
-                        {fmtWhen(c.updated_at)} · {c.message_count} message{c.message_count === '1' ? '' : 's'}
-                      </p>
-                    </div>
-                  </Link>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+        <Sheet title="Past chats" onClose={() => setOpen(false)}>
+          <HistoryList currentId={currentId} onPick={() => setOpen(false)} />
+        </Sheet>
       )}
     </>
   );

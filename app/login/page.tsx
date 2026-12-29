@@ -14,54 +14,49 @@ export default function LoginPage() {
     setLoading(true);
     setError('');
 
-    const res = await fetch('/api/auth', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passphrase }),
-    });
-
-    if (res.ok) {
-      router.push('/');
-      router.refresh();
-    } else {
-      setError('Invalid passphrase');
-      setLoading(false);
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passphrase }),
+      });
+      if (res.ok) {
+        router.replace('/');
+        router.refresh();
+        return;
+      }
+      setError('That passphrase didn’t match.');
+    } catch {
+      setError('Couldn’t reach the server. Try again.');
     }
+    setLoading(false);
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-6 bg-surface">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-10">
-          <div className="text-5xl mb-4">🏃</div>
-          <h1 className="text-2xl font-bold">Garmin Coach</h1>
-          <p className="text-muted mt-1 text-sm">Your AI training partner</p>
-        </div>
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6">
+      <h1 className="font-display text-[44px] leading-none">Garmin Coach</h1>
+      <p className="mt-2 text-muted">Enter your passphrase to get to your training.</p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <input
-            type="password"
-            placeholder="Passphrase"
-            value={passphrase}
-            onChange={e => setPassphrase(e.target.value)}
-            className="w-full bg-surface-card border border-surface-border rounded-xl px-4 py-4 text-base focus:outline-none focus:border-primary transition-colors"
-            autoFocus
-            autoComplete="current-password"
-          />
-
-          {error && (
-            <p className="text-red-400 text-sm text-center">{error}</p>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading || !passphrase}
-            className="w-full bg-primary text-white rounded-xl py-4 text-base font-semibold disabled:opacity-40 active:scale-95 transition-transform"
-          >
-            {loading ? 'Signing in…' : 'Continue'}
-          </button>
-        </form>
-      </div>
-    </div>
+      <form onSubmit={handleSubmit} className="mt-8 space-y-3">
+        <input
+          type="password"
+          placeholder="Passphrase"
+          aria-label="Passphrase"
+          value={passphrase}
+          onChange={e => setPassphrase(e.target.value)}
+          className="field py-3.5"
+          autoFocus
+          autoComplete="current-password"
+        />
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <button type="submit" disabled={loading || !passphrase} className="btn-primary min-h-[52px] w-full">
+          {loading ? 'Signing in…' : 'Continue'}
+        </button>
+      </form>
+    </main>
   );
 }

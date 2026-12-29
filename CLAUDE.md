@@ -56,7 +56,7 @@ Browser → middleware.ts (session auth)
          ├── /api/gear      → Shoe mileage tracking (DB + Garmin)
          ├── /api/routes    → Route builder: CRUD + /suggest + /directions (OpenRouteService)
          ├── /api/places    → Saved start points for route suggestions
-         └── /api/wind      → Open-Meteo wind forecast (keyless)
+         └── /api/insight   → One-paragraph explanation of a readiness metric
        → lib/mcp-client.ts (singleton MCP client → Python garmin_mcp subprocess)
        → lib/db.ts          (PostgreSQL pool)
 ```
@@ -76,6 +76,16 @@ This is the core of the app. `runCoachTurn()` in `lib/agent.ts` runs a loop (cap
 **Prompt caching**: the system prompt, the tool list, and the last message block are all marked `cache_control: { type: 'ephemeral' }`, so loop rounds re-read the schemas *and* conversation history from cache. This is critical — the ~60-tool schema list is large enough to hit Anthropic ITPM rate limits on every turn if uncached. The per-round usage log prints `cache_read`/`cache_write`; if `cache_read` stays 0 across rounds, caching is broken.
 
 **Tool-result elision**: on replay, tool_result *content* older than the 3 most recent assistant turns is replaced with a placeholder (blocks are kept so pairing stays valid) — old raw Garmin payloads dominate token volume but carry no durable value (that's what coach memory is for).
+
+**Message ids come from the client**: the question's row uses the id the browser sent, so after a dropped connection `useCoachChat` can tell "the server never got it" (offer a retry) from "it's still working" (poll). Don't let a poll result that lacks that id replace the on-screen transcript.
+
+### Caching & Speed
+
+- `lib/server-cache.ts` — in-process TTL cache with in-flight dedupe for Garmin reads. `?refresh=1` on `/api/dashboard` and `/api/workouts` bypasses it; `/api/gear/garmin` always does. Calendar-writing tools in `lib/mcp-client.ts` call `invalidate('workouts')`; a new tool that writes to Garmin must invalidate what it changes.
+- `instrumentation.ts` — spawns the MCP at boot so the first screen after a deploy doesn't wait for it.
+- `lib/use-cached-json.ts` — client hook for all GETs: paints the last answer (memory, then localStorage) while a fresh one loads. Bump its `PREFIX` when a cached response shape changes; pass `accept` when an old copy would mislead (readiness is only valid for today).
+- `lib/messages.ts` / `/api/routes` GET deliberately strip heavy columns (tool payloads, full geometry). List endpoints send summaries; `/api/routes/[id]` has the full line.
+- `BottomNav` fully prefetches every tab except Coach, whose transcript would go stale. There are no `loading.tsx` files on purpose: React holds a fallback for at least 300 ms, longer than the pages take.
 
 ### MCP Client (`lib/mcp-client.ts`)
 
@@ -102,11 +112,13 @@ A hand-rolled service worker (registered by `components/pwa/RegisterSW.tsx`, pro
 
 ### Pages & Navigation
 
+Design tokens (colors, type, workout-kind hues) are in `tailwind.config.ts`; shared classes (`card`, `field`, `btn-*`, `skeleton`, `dialog.sheet`) are in `app/globals.css`; shared controls are in `components/ui/`. Use those rather than raw Tailwind grays. The four `kind` hues were picked to stay distinguishable for color-blind readers *with* an icon or label beside them, so never use them alone.
+
 Signed-in pages live in the `app/(app)/` route group, whose layout renders the shared `BottomNav` (four tabs: Home `/`, Coach `/chat`, Training `/training`, Routes `/routes`). `/training` merges the old Workouts and Plan tabs (Schedule / Plan / Gear segments); the old Reports tab became one-tap report prompts in the chat empty state. `/plan`, `/workouts`, and `/reports` remain as redirect stubs. UX/architecture backlog lives in `TODO.md`.
 
 ### Route Builder (`app/(app)/routes`, `lib/route-suggest.ts`)
 
-The Routes tab suggests wind-aware run/ride routes and lets the athlete draw them by hand. Server pieces: `lib/ors.ts` (OpenRouteService client — profiles, round-trip loops, green/quiet weightings), `lib/wind.ts` (Open-Meteo daily forecast, keyless), `lib/geo.ts` (bearing/headwind-exposure math), `lib/route-suggest.ts` (candidate generation + scoring + explanations). Wind only reshapes routes when sustained wind ≥ 12 mph (`WINDY_THRESHOLD_MPH`): out-and-backs point into the wind, foot profiles get ORS `green` weighting as a tree-shelter proxy, and loops are ranked by late-route headwind exposure. The map is MapLibre GL over free OSM raster tiles (`components/routes/RouteMap.tsx`), client-only (`ssr: false`). The chat coach has a synthetic `suggest_route` tool that runs the same engine from the default saved place and saves the best candidate.
+The Routes tab suggests wind-aware run/ride routes and lets the athlete draw them by hand. Server pieces: `lib/ors.ts` (OpenRouteService client — profiles, round-trip loops, green/quiet weightings), `lib/wind.ts` (Open-Meteo daily forecast, keyless), `lib/geo.ts` (bearing/headwind-exposure math), `lib/route-suggest.ts` (candidate generation + scoring + explanations). Wind only reshapes routes when sustained wind ≥ 12 mph (`WINDY_THRESHOLD_MPH`): out-and-backs point into the wind, foot profiles get ORS `green` weighting as a tree-shelter proxy, and loops are ranked by late-route headwind exposure. The map is MapLibre GL over free OSM raster tiles (`components/routes/RouteMap.tsx`), client-only (`ssr: false`), darkened with raster paint properties and switchable to light. `RouteBuilder.tsx` holds the state; the Suggest / Draw / Saved panels are separate components. The chat coach has a synthetic `suggest_route` tool that runs the same engine from the default saved place and saves the best candidate.
 
 ### Coach System Prompt (`lib/coach-prompt.ts`)
 

@@ -1,55 +1,49 @@
 import Link from 'next/link';
-import { ChevronRight } from 'lucide-react';
-import { getPlanContext } from '@/lib/training';
-import { getDayWorkout } from '@/lib/plan-schedule';
+import { ArrowUp } from 'lucide-react';
 import { ReadinessPanel } from '@/components/home/ReadinessPanel';
+import { TodayCard } from '@/components/home/TodayCard';
+import { getDayWorkout } from '@/lib/plan-schedule';
+import { getPlanContext, PLAN_WEEKS } from '@/lib/training';
 
 // Date-sensitive — never statically cache a stale "today".
 export const dynamic = 'force-dynamic';
 
 export default function HomePage() {
-  const { todayLabel, dayName, week: currentWeek, daysToRace } = getPlanContext();
-  const workout = getDayWorkout(currentWeek, dayName);
+  const { todayLabel, todayISO, dayName, status, week, daysToRace } = getPlanContext();
 
   return (
-    <div className="flex flex-col min-h-screen bg-surface pb-24">
-      <div className="px-4 safe-top pb-2">
-        <p className="text-muted text-sm">{todayLabel}</p>
-        <h1 className="text-2xl font-bold mt-0.5">Daily Readiness</h1>
+    <main className="page-top mx-auto min-h-dvh max-w-2xl px-4 pb-[calc(var(--nav-h)+1.5rem)]">
+      <h1 className="font-display text-[32px] leading-none">{todayLabel}</h1>
+      {status === 'active' && (
+        <p className="mt-1.5 text-sm text-muted">
+          Week {week} of {PLAN_WEEKS}
+          {daysToRace > 0 && ` · ${daysToRace} ${daysToRace === 1 ? 'day' : 'days'} to Mankato`}
+          {daysToRace === 0 && ' · Race day'}
+        </p>
+      )}
+
+      <div className="mt-5">
+        <ReadinessPanel today={todayISO} />
       </div>
 
-      <div className="px-4 space-y-4 mt-2">
-        {/* Live readiness + HRV/sleep/battery from Garmin (cached client-side) */}
-        <ReadinessPanel />
-
-        {/* Today's workout */}
-        <div className="bg-surface-card border border-surface-border rounded-2xl p-5">
-          <p className="text-muted text-xs font-medium uppercase tracking-wide mb-3">
-            Today · {dayName} · Week {currentWeek}
-          </p>
-          <p className="text-base font-semibold">{workout.title}</p>
-          <p className="text-sm text-muted mt-1">{workout.detail}</p>
-          <div className="flex items-center gap-3 mt-3 pt-3 border-t border-surface-border">
-            <span className="text-xs text-muted">Week {currentWeek} of 17</span>
-            <span className="text-xs text-muted">·</span>
-            <span className="text-xs text-muted">{daysToRace} days to race</span>
-          </div>
-        </div>
-
-        {/* Coach callout */}
-        <Link
-          href="/chat"
-          className="flex items-center gap-3 bg-primary/10 border border-primary/30 rounded-2xl p-4 active:bg-primary/20 transition-colors"
-        >
-          <div className="flex-1">
-            <p className="text-xs text-primary font-medium mb-1 uppercase tracking-wide">Coach</p>
-            <p className="text-sm text-gray-200">
-              Week {currentWeek} of Mankato training — tap to chat about today's plan or check your stats.
-            </p>
-          </div>
-          <ChevronRight size={18} className="text-primary flex-shrink-0" />
+      <div className="mb-2.5 mt-7 flex items-center justify-between">
+        <h2 className="font-display text-xl">Today</h2>
+        <Link href="/training" className="-my-3 flex min-h-[44px] items-center text-sm font-medium text-primary">
+          Full schedule
         </Link>
       </div>
-    </div>
+      <TodayCard today={todayISO} planned={status === 'active' ? getDayWorkout(week, dayName) : null} />
+
+      <Link
+        href="/chat"
+        prefetch={false}
+        className="mt-7 flex items-center justify-between rounded-3xl border border-surface-border bg-surface-card p-1 pl-4 active:bg-surface-raised"
+      >
+        <span className="text-base text-muted">Ask your coach…</span>
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-ink">
+          <ArrowUp size={20} strokeWidth={2.5} aria-hidden />
+        </span>
+      </Link>
+    </main>
   );
 }

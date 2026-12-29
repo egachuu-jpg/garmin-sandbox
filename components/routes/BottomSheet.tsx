@@ -1,17 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export type SheetSnap = 'peek' | 'half' | 'full';
 
 type Props = {
   /** Height (px) of the area the sheet lives in — measured by the parent. */
   containerHeight: number;
+  /** Reports the settled height, so the map can keep its content above it. */
+  onHeightChange: (height: number) => void;
   snap: SheetSnap;
   onSnapChange: (snap: SheetSnap) => void;
   /** Always visible (part of the peek height alongside the drag handle). */
   header: React.ReactNode;
   children: React.ReactNode;
+  /** Stays put below the scrolling content. */
+  footer?: React.ReactNode;
 };
 
 // Draggable bottom sheet over the map. Gesture arbitration is solved by
@@ -19,7 +23,7 @@ type Props = {
 // and nowhere else), so map pans, header button taps, and content scrolling
 // never compete with the sheet drag. Pointer capture stays on the handle,
 // which also keeps synthetic click events away from header buttons.
-export function BottomSheet({ containerHeight, snap, onSnapChange, header, children }: Props) {
+export function BottomSheet({ containerHeight, onHeightChange, snap, onSnapChange, header, children, footer }: Props) {
   const topRef = useRef<HTMLDivElement>(null); // handle + header — defines peek height
   const [peekHeight, setPeekHeight] = useState(120);
   // Non-null only while a drag is in progress.
@@ -44,13 +48,15 @@ export function BottomSheet({ containerHeight, snap, onSnapChange, header, child
       return {
         peek: Math.min(peekHeight, h - 80),
         half: Math.round(h * 0.52),
-        full: h - 12,
+        full: Math.round(h * 0.9),
       };
     },
     [containerHeight, peekHeight]
   );
 
-  const height = dragHeight ?? snapHeights()[snap];
+  const settled = snapHeights()[snap];
+  const height = dragHeight ?? settled;
+  useLayoutEffect(() => onHeightChange(settled), [settled, onHeightChange]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragStart.current = { y: e.clientY, height, moved: false };
@@ -92,7 +98,7 @@ export function BottomSheet({ containerHeight, snap, onSnapChange, header, child
 
   return (
     <div
-      className={`absolute inset-x-0 bottom-0 z-20 flex flex-col bg-surface-card border-t border-x border-surface-border rounded-t-2xl shadow-[0_-8px_24px_rgba(0,0,0,0.45)] ${
+      className={`absolute inset-x-0 bottom-0 z-20 mx-auto flex max-w-2xl flex-col rounded-t-3xl border-t border-surface-border bg-surface-card shadow-[0_-8px_24px_rgba(0,0,0,0.45)] ${
         dragHeight === null ? 'transition-[height] duration-300 ease-out' : ''
       }`}
       style={{ height }}
@@ -104,18 +110,23 @@ export function BottomSheet({ containerHeight, snap, onSnapChange, header, child
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
-          className="flex justify-center py-3 cursor-grab active:cursor-grabbing touch-none"
+          onKeyDown={e => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            onSnapChange(snap === 'half' ? 'peek' : 'half');
+          }}
+          className="flex h-7 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
           role="button"
+          tabIndex={0}
           aria-label={snap === 'peek' ? 'Expand panel' : 'Collapse panel'}
         >
-          <div className="w-10 h-1 rounded-full bg-surface-border" />
+          <div className="h-1 w-10 rounded-full bg-faint" />
         </div>
-        <div className="px-3 pb-2">{header}</div>
+        <div className="px-4 pb-3">{header}</div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 pb-8 space-y-3">
-        {children}
-      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">{children}</div>
+      {footer && snap !== 'peek' && <div className="border-t border-surface-border px-4 py-3">{footer}</div>}
     </div>
   );
 }

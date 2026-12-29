@@ -8,7 +8,7 @@ const deg = (r: number) => ((r * 180) / Math.PI + 360) % 360;
 
 export type LngLat = [number, number, ...number[]];
 
-export function haversineMeters(a: LngLat, b: LngLat): number {
+function haversineMeters(a: LngLat, b: LngLat): number {
   const dLat = rad(b[1] - a[1]);
   const dLng = rad(b[0] - a[0]);
   const h =
@@ -18,7 +18,7 @@ export function haversineMeters(a: LngLat, b: LngLat): number {
 }
 
 /** Initial bearing from a to b, degrees clockwise from north (0..360). */
-export function bearingDeg(a: LngLat, b: LngLat): number {
+function bearingDeg(a: LngLat, b: LngLat): number {
   const dLng = rad(b[0] - a[0]);
   const y = Math.sin(dLng) * Math.cos(rad(b[1]));
   const x =
@@ -47,60 +47,27 @@ export function pathDistanceMeters(coords: LngLat[]): number {
   return d;
 }
 
-export type WindExposure = {
-  /** Fraction (0..1) of route distance spent in significant headwind (component > 0.5). */
-  headwindFraction: number;
-  /** Same, but only over the second half of the route — a late headwind is the one that hurts. */
-  lateHeadwindFraction: number;
-  /** Longest continuous headwind stretch in meters. */
-  longestHeadwindMeters: number;
-};
-
 /**
- * Score a route's exposure to a forecast wind. `windFromDeg` is the
- * meteorological direction the wind blows FROM; a segment whose travel bearing
- * equals windFromDeg is a dead headwind (component +1), the reverse is a
- * tailwind (−1).
+ * Fraction (0..1) of the route's second half spent in significant headwind —
+ * a late headwind is the one that hurts. `windFromDeg` is the meteorological
+ * direction the wind blows FROM; a segment whose travel bearing equals it is a
+ * dead headwind (component +1), the reverse is a tailwind (−1).
  */
-export function windExposure(coords: LngLat[], windFromDeg: number): WindExposure {
-  const total = pathDistanceMeters(coords);
-  if (total === 0 || coords.length < 2) {
-    return { headwindFraction: 0, lateHeadwindFraction: 0, longestHeadwindMeters: 0 };
-  }
-
-  let headwind = 0;
-  let lateHeadwind = 0;
-  let lateTotal = 0;
-  let longest = 0;
-  let run = 0;
+export function lateHeadwindFraction(coords: LngLat[], windFromDeg: number): number {
+  const half = pathDistanceMeters(coords) / 2;
   let traveled = 0;
-
+  let late = 0;
+  let lateHeadwind = 0;
   for (let i = 1; i < coords.length; i++) {
     const len = haversineMeters(coords[i - 1], coords[i]);
     if (len === 0) continue;
-    const component = Math.cos(rad(bearingDeg(coords[i - 1], coords[i]) - windFromDeg));
-    const isHeadwind = component > 0.5;
-    const isLate = traveled + len / 2 > total / 2;
-
-    if (isHeadwind) {
-      headwind += len;
-      run += len;
-      longest = Math.max(longest, run);
-    } else {
-      run = 0;
-    }
-    if (isLate) {
-      lateTotal += len;
-      if (isHeadwind) lateHeadwind += len;
+    if (traveled + len / 2 > half) {
+      late += len;
+      if (Math.cos(rad(bearingDeg(coords[i - 1], coords[i]) - windFromDeg)) > 0.5) lateHeadwind += len;
     }
     traveled += len;
   }
-
-  return {
-    headwindFraction: headwind / total,
-    lateHeadwindFraction: lateTotal > 0 ? lateHeadwind / lateTotal : 0,
-    longestHeadwindMeters: longest,
-  };
+  return late > 0 ? lateHeadwind / late : 0;
 }
 
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];

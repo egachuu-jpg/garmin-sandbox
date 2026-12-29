@@ -17,9 +17,3 @@ export async function POST(req: NextRequest) {
   });
   return res;
 }
-
-export async function DELETE() {
-  const res = NextResponse.json({ ok: true });
-  res.cookies.delete('session');
-  return res;
-}

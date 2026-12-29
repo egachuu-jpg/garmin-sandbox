@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { executeTool } from '@/lib/mcp-client';
-import { getPlanContext } from '@/lib/training';
+import { parseToolResult } from '@/lib/mcp-result';
+import { cached } from '@/lib/server-cache';
+import { chicagoToday } from '@/lib/training';
 
 // Garmin data changes slowly and the MCP round-trip is slow, so cache the
 // dashboard server-side and refresh at most every 10 minutes.
 const TTL = 10 * 60 * 1000;
-let cache: { at: number; data: DashboardData } | null = null;
 
 type DashboardData = {
   date: string;
@@ -14,27 +15,7 @@ type DashboardData = {
   sleepScore: number | null;
   bodyBattery: number | null;
   restingHr: number | null;
-  cached: boolean;
 };
-
-// executeTool returns the MCP content array: [{ type: 'text', text: '...' }].
-function parseToolResult(content: unknown): unknown {
-  let text = '';
-  if (Array.isArray(content)) {
-    text = content
-      .map(c => (c && typeof (c as { text?: unknown }).text === 'string' ? (c as { text: string }).text : ''))
-      .join('\n');
-  } else if (typeof content === 'string') {
-    text = content;
-  } else {
-    return content ?? null;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
 
 // Garmin's JSON shapes vary and nest deeply, so search (in priority order) for
 // the first occurrence of each candidate key holding a number (or { value }).
@@ -67,13 +48,18 @@ function searchKey(root: unknown, key: string): number | null {
   return null;
 }
 
-export async function GET() {
-  if (cache && Date.now() - cache.at < TTL) {
-    return NextResponse.json({ ...cache.data, cached: true });
-  }
+export async function GET(req: Request) {
+  const today = chicagoToday();
+  const data = await cached(`dashboard:${today}`, () => loadDashboard(today), {
+    ttlMs: TTL,
+    refresh: new URL(req.url).searchParams.has('refresh'),
+    // All-dashes means Garmin was unreachable: retry on the next request.
+    shouldCache: d => d.bodyBattery !== null || d.readiness !== null,
+  });
+  return NextResponse.json(data);
+}
 
-  const today = getPlanContext().startOfTodayUTC.toISOString().split('T')[0];
-
+async function loadDashboard(today: string): Promise<DashboardData> {
   const TOOL_NAMES = ['get_training_readiness', 'get_hrv_data', 'get_sleep_summary', 'get_stats', 'get_rhr_day'];
   const [readiness, hrv, sleep, stats, rhr] = await Promise.allSettled([
     executeTool('taxuspt__get_training_readiness', { date: today }),
@@ -120,7 +106,7 @@ export async function GET() {
     return picked;
   };
 
-  const data: DashboardData = {
+  return {
     date: today,
     readiness: debugNull('get_training_readiness', readiness, pickNumber(firstOf(val(readiness)), ['score'])),
     // garmin_mcp returns snake_case keys (last_night_avg_hrv_ms, weekly_avg_hrv_ms)
@@ -131,11 +117,5 @@ export async function GET() {
     // get_stats curates this as "body_battery_current" from Garmin's raw bodyBatteryMostRecentValue.
     bodyBattery: debugNull('get_stats', stats, pickNumber(val(stats), ['body_battery_current', 'bodyBatteryMostRecentValue'])),
     restingHr: debugNull('get_rhr_day', rhr, pickNumber(val(rhr), ['restingHeartRate', 'value'])),
-    cached: false,
   };
-
-  if (data.bodyBattery !== null || data.readiness !== null) {
-    cache = { at: Date.now(), data };
-  }
-  return NextResponse.json(data);
 }

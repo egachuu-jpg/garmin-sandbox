@@ -205,12 +205,40 @@ export const WORKOUTS_BY_WEEK: Record<number, WeekEntry> = {
     Wednesday: rest,
     Thursday: { title: '2 mi easy shakeout + 2 strides', detail: EASY_ZONE },
     Friday: { title: 'Rest — travel to Mankato', detail: 'Packet pickup at Scheels Expo · begin carb-load (~7–10 g/kg)' },
-    Saturday: { title: 'Mankato Marathon — Race Day! 🏁', detail: 'A-goal 3:50 (8:45/mi) · defend sub-4:00 (9:09/mi)' },
+    Saturday: { title: 'Mankato Marathon: race day', detail: 'A-goal 3:50 (8:45/mi) · defend sub-4:00 (9:09/mi)' },
     Sunday: { title: 'Recovery', detail: 'You did it — full rest' },
   },
 };
 
 export function getDayWorkout(week: number, dayName: string): DayEntry {
-  const clampedWeek = Math.max(1, Math.min(17, week));
-  return WORKOUTS_BY_WEEK[clampedWeek]?.[dayName] ?? rest;
+  return WORKOUTS_BY_WEEK[week]?.[dayName] ?? rest;
 }
+
+export const PLAN_PHASES = [
+  { label: 'Base build', from: 1, to: 4 },
+  { label: 'Aerobic expansion', from: 5, to: 11 },
+  { label: 'Peak endurance', from: 12, to: 14 },
+  { label: 'Taper and race', from: 15, to: 17 },
+] as const;
+
+// Weekly running totals from mankato-marathon-training-plan.md (July 2026
+// revision). Week 17 counts the race itself.
+export const PLAN_WEEK_SUMMARY: Array<{ week: number; miles: number; focus: string }> = [
+  { week: 1, miles: 13, focus: 'Recovery base' },
+  { week: 2, miles: 19, focus: 'Easy miles' },
+  { week: 3, miles: 23, focus: 'First MGP tempo and strength' },
+  { week: 4, miles: 26, focus: 'Tempo build' },
+  { week: 5, miles: 29, focus: 'Intervals start' },
+  { week: 6, miles: 31, focus: '14 mi long run' },
+  { week: 7, miles: 23, focus: 'Step-back week' },
+  { week: 8, miles: 36, focus: '15 mi long run with fueling practice' },
+  { week: 9, miles: 38, focus: '16 mi long run, MGP finish' },
+  { week: 10, miles: 27, focus: 'Step-back week' },
+  { week: 11, miles: 41, focus: 'Peak volume: 18 mi long run, MGP finish' },
+  { week: 12, miles: 35, focus: '14 mi long run' },
+  { week: 13, miles: 38, focus: '20 mi peak rehearsal' },
+  { week: 14, miles: 26, focus: 'Half-marathon tune-up' },
+  { week: 15, miles: 24, focus: 'Taper begins' },
+  { week: 16, miles: 17, focus: 'Deep taper' },
+  { week: 17, miles: 34, focus: 'Race week, October 17' },
+];

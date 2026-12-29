@@ -1,10 +1,19 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { toolResultText } from './mcp-result';
+import { invalidate } from './server-cache';
 
 // Singleton map — persists across requests within the same Node.js process.
 // Caches the connection *promise* (not the client) so concurrent cold-start
 // requests share one subprocess spawn instead of racing to create several.
-const clients = new Map<string, Promise<Client | null>>();
+// On globalThis so the boot-time warm-up (instrumentation.ts, bundled
+// separately from the route handlers) and the routes share one subprocess.
+const g = globalThis as typeof globalThis & { __mcpClients?: Map<string, Promise<Client | null>> };
+const clients = (g.__mcpClients ??= new Map());
+
+// The coach's tool list can't change while a subprocess is alive, so it is
+// resolved once per connection instead of re-listed on every chat turn.
+const toolLists = new WeakMap<Client, Promise<AnthropicTool[]>>();
 
 const MCP_SERVERS = [
   {
@@ -74,6 +83,11 @@ async function getClient(server: (typeof MCP_SERVERS)[number]): Promise<Client |
     clients.delete(server.id);
   }
   return client;
+}
+
+/** Connect ahead of the first request and resolve the coach's tool list. */
+export async function warmMcp(): Promise<void> {
+  await getAllTools();
 }
 
 export type AnthropicTool = {
@@ -154,38 +168,19 @@ const COACH_TOOLS = new Set<string>([
   'add_weigh_in',
 ]);
 
-export async function getAllTools(): Promise<AnthropicTool[]> {
-  const allTools: AnthropicTool[] = [];
-  const seenBaseNames = new Set<string>();
-
-  for (const server of MCP_SERVERS) {
-    const client = await getClient(server);
-    if (!client) continue;
-
-    try {
-      const { tools: mcpTools } = await client.listTools();
-      for (const tool of mcpTools) {
-        seenBaseNames.add(tool.name);
-        allTools.push({
-          name: `${server.id}__${tool.name}`,
-          description: tool.description ?? '',
-          input_schema: tool.inputSchema as object,
-        });
-      }
-    } catch (err) {
-      console.error(`[MCP] Failed to list tools for ${server.id}:`, err);
-    }
-  }
-
-  if (COACH_TOOLS.size === 0) return allTools;
-
-  const filtered = allTools.filter(t =>
-    COACH_TOOLS.has(t.name.slice(t.name.indexOf('__') + 2))
-  );
+async function listCoachTools(serverId: string, client: Client): Promise<AnthropicTool[]> {
+  const { tools: mcpTools } = await client.listTools();
+  const all = mcpTools.map(tool => ({
+    name: `${serverId}__${tool.name}`,
+    description: tool.description ?? '',
+    input_schema: tool.inputSchema as object,
+  }));
+  const filtered = all.filter((_, i) => COACH_TOOLS.has(mcpTools[i].name));
 
   // Typo guard: allowlist entries that don't match any live tool likely mean a
   // rename upstream or a typo here — surface them rather than silently dropping.
-  const unknown = [...COACH_TOOLS].filter(n => !seenBaseNames.has(n));
+  const live = new Set(mcpTools.map(t => t.name));
+  const unknown = [...COACH_TOOLS].filter(n => !live.has(n));
   if (unknown.length) {
     console.warn(`[MCP] COACH_TOOLS not found in live tool set (renamed/typo?): ${unknown.join(', ')}`);
   }
@@ -195,17 +190,47 @@ export async function getAllTools(): Promise<AnthropicTool[]> {
   // beats toolless.
   if (filtered.length === 0) {
     console.warn('[MCP] Tool allowlist matched 0 tools; sending full set as fallback.');
-    return allTools;
+    return all;
   }
 
-  console.log(`[MCP] Coach tools: ${filtered.length}/${allTools.length} sent (trimmed ${allTools.length - filtered.length}).`);
+  console.log(`[MCP] Coach tools: ${filtered.length}/${all.length} sent (trimmed ${all.length - filtered.length}).`);
   return filtered;
 }
+
+export async function getAllTools(): Promise<AnthropicTool[]> {
+  const lists = await Promise.all(
+    MCP_SERVERS.map(async server => {
+      const client = await getClient(server);
+      if (!client) return [];
+      let list = toolLists.get(client);
+      if (!list) {
+        list = listCoachTools(server.id, client);
+        toolLists.set(client, list);
+      }
+      try {
+        return await list;
+      } catch (err) {
+        toolLists.delete(client); // retry on the next turn
+        console.error(`[MCP] Failed to list tools for ${server.id}:`, err);
+        return [];
+      }
+    })
+  );
+  return lists.flat();
+}
+
+// Calendar writes make the cached schedule stale, whoever makes them — without
+// this, a workout the coach just scheduled is missing from the Training tab.
+const SCHEDULE_WRITES = new Set(['upload_workout', 'delete_workout', 'schedule_workout', 'unschedule_workout']);
+
+/** The tool ran and reported a failure — as opposed to the connection dying. */
+class ToolError extends Error {}
 
 // A dead subprocess surfaces as "Connection closed" (MCP -32000) on the next
 // call. onclose eviction usually beats us to the map, but either way the right
 // move is the same: reconnect once and retry.
 function isConnectionClosed(err: unknown): boolean {
+  if (err instanceof ToolError) return false;
   const s = String(err);
   return s.includes('Connection closed') || s.includes('Not connected');
 }
@@ -227,6 +252,7 @@ export async function executeTool(
     const client = await getClient(server);
     if (!client) throw new Error(`MCP server ${serverId} is not available`);
     const result = await client.callTool({ name: toolName, arguments: input });
+    if (result.isError) throw new ToolError(toolResultText(result.content) || `${toolName} failed`);
     return result.content;
   };
 
@@ -237,5 +263,7 @@ export async function executeTool(
     console.warn(`[MCP] ${toolName}: connection was dead, retrying on a fresh subprocess.`);
     clients.delete(serverId);
     return await callOnce();
+  } finally {
+    if (SCHEDULE_WRITES.has(toolName)) invalidate('workouts');
   }
 }

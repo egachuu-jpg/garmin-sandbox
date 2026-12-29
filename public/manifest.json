@@ -4,8 +4,8 @@
   "description": "AI Fitness Coach",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f0f0f",
-  "theme_color": "#0f0f0f",
+  "background_color": "#0d1211",
+  "theme_color": "#0d1211",
   "orientation": "portrait",
   "icons": [
     {

@@ -7,7 +7,7 @@
 // UI renders; the `fmt*`/`*Label` helpers are pure and are imported by the
 // client component.
 
-const MI = 1609.34;
+import { METERS_PER_MILE as MI } from './format';
 
 export type WorkoutStep = {
   order: number | null;
@@ -104,7 +104,7 @@ export function normalizeWorkoutDetail(parsed: unknown): WorkoutDetail | null {
 /* ---------------------------------------------------------------- formatting */
 
 /** 90 → "1:30", 3720 → "1:02:00". */
-export function fmtDuration(seconds: number): string {
+function fmtDuration(seconds: number): string {
   const total = Math.round(seconds);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
@@ -114,7 +114,7 @@ export function fmtDuration(seconds: number): string {
 }
 
 /** Sub-mile distances read better in meters (400m repeats); above that, miles. */
-export function fmtDistance(meters: number): string {
+function fmtDistance(meters: number): string {
   if (meters < MI) return `${Math.round(meters)} m`;
   const mi = meters / MI;
   return `${mi.toFixed(mi < 10 ? 2 : 1).replace(/\.?0+$/, '')} mi`;
@@ -145,16 +145,15 @@ export function stepTypeLabel(type: string | null): string {
   return STEP_LABELS[type] ?? type.replace(/[._]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
-/** Tailwind text colour per step type, so the shape of a session reads at a glance. */
+/** Tailwind text colour per step type, so the hard parts of a session stand out. */
 export function stepTypeColor(type: string | null): string {
   switch (type) {
-    case 'warmup': return 'text-amber-400';
-    case 'cooldown': return 'text-sky-400';
-    case 'interval': return 'text-primary';
-    case 'recovery': return 'text-emerald-400';
-    case 'rest': return 'text-gray-400';
-    case 'repeat': return 'text-purple-400';
-    default: return 'text-gray-300';
+    case 'interval': return 'text-kind-quality';
+    case 'warmup':
+    case 'cooldown':
+    case 'recovery': return 'text-kind-easy';
+    case 'rest': return 'text-muted';
+    default: return 'text-body';
   }
 }
 

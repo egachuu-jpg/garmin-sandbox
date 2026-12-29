@@ -1,87 +1,159 @@
+'use client';
+
+import { useState } from 'react';
 import Link from 'next/link';
-import { getPlanContext } from '@/lib/training';
-import { PlanWeekRows } from './PlanWeekRows';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { KindIcon } from '@/components/ui/KindIcon';
+import { PLAN_PHASES, PLAN_WEEK_SUMMARY, WORKOUTS_BY_WEEK } from '@/lib/plan-schedule';
+import { getPlanContext, PLAN_WEEKS } from '@/lib/training';
+import { cn } from '@/lib/utils';
+import { workoutKind } from '@/lib/workouts';
 
-const PHASES = [
-  { label: 'Base Build',        weeks: [1, 2, 3, 4],            color: 'text-blue-400',   tag: 'Phase 1' },
-  { label: 'Aerobic Expansion', weeks: [5, 6, 7, 8, 9, 10, 11], color: 'text-purple-400', tag: 'Phase 2' },
-  { label: 'Peak Endurance',    weeks: [12, 13, 14],            color: 'text-orange-400', tag: 'Phase 3' },
-  { label: 'Taper & Race',      weeks: [15, 16, 17],            color: 'text-primary',    tag: 'Phase 4' },
-];
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const PEAK_MILES = Math.max(...PLAN_WEEK_SUMMARY.map(w => w.miles));
 
-// Weekly totals from mankato-marathon-training-plan.md (July 2026 revision).
-const WEEK_HIGHLIGHTS: Record<number, string> = {
-  1:  '13 mi · Recovery base',
-  2:  '19 mi · Easy miles',
-  3:  '23 mi · First MGP tempo + strength',
-  4:  '26 mi · Tempo build',
-  5:  '29 mi · Intervals start',
-  6:  '31 mi · 14 mi long',
-  7:  '23 mi · Step-back week',
-  8:  '36 mi · 15 mi long + fueling practice',
-  9:  '38 mi · 16 mi long, MGP finish',
-  10: '27 mi · Step-back week',
-  11: '41 mi · Peak: 18 mi long, MGP finish',
-  12: '35 mi · 14 mi long',
-  13: '38 mi · 20 mi PEAK rehearsal',
-  14: '≈26 mi · Half-marathon tune-up',
-  15: '24 mi · Taper begins',
-  16: '17 mi · Deep taper',
-  17: 'Race week · Oct 17 🏁',
-};
+const chatLink = (prompt: string) => `/chat?prompt=${encodeURIComponent(prompt)}`;
 
 export function PlanOverview() {
-  // Same Chicago-pinned week math as the rest of the app (the old Plan page
-  // had its own server-local calculation that could disagree around week
-  // boundaries).
-  const currentWeek = getPlanContext().week;
+  const { status, week: currentWeek, daysToRace, daysSinceStart } = getPlanContext();
+  const [selected, setSelected] = useState(currentWeek);
+
+  const summary = PLAN_WEEK_SUMMARY[selected - 1];
+  const phase = PLAN_PHASES.find(p => selected >= p.from && selected <= p.to)!;
+  const isPast = (week: number) => status === 'after' || (status === 'active' && week < currentWeek);
 
   return (
-    <div className="space-y-3 pb-2">
-      <p className="text-muted text-sm">Mankato Marathon · Oct 17, 2026</p>
-
-      {/* Current week callout */}
-      <div className="bg-primary/10 border border-primary/30 rounded-2xl p-4 flex items-center justify-between">
+    <div>
+      <div className="flex items-end justify-between gap-4">
         <div>
-          <p className="text-xs text-primary font-medium uppercase tracking-wide">Current</p>
-          <p className="text-xl font-bold mt-0.5">Week {currentWeek} of 17</p>
-          <p className="text-sm text-muted mt-0.5">{WEEK_HIGHLIGHTS[currentWeek]}</p>
+          <p className="text-sm text-muted">Mankato Marathon, Oct 17</p>
+          <p className="font-display mt-1 text-2xl leading-tight">
+            {status === 'after'
+              ? 'Plan complete'
+              : status === 'before'
+                ? `Starts in ${-daysSinceStart} ${daysSinceStart === -1 ? 'day' : 'days'}`
+                : daysToRace > 0
+                  ? `${daysToRace} ${daysToRace === 1 ? 'day' : 'days'} to race`
+                  : daysToRace === 0
+                    ? 'Race day'
+                    : 'Race done. Recover.'}
+          </p>
         </div>
-        <Link
-          href={`/chat?prompt=${encodeURIComponent(`What's on the plan for Week ${currentWeek}? Walk me through each day's workout.`)}`}
-          className="text-sm text-primary font-medium px-3 py-2 border border-primary/40 rounded-xl"
-        >
-          Details →
-        </Link>
+        {status === 'after' && (
+          <Link
+            href={chatLink('The Mankato plan is finished. Look at my recent training and help me decide what to build toward next.')}
+            className="btn-primary flex-shrink-0"
+          >
+            Plan what’s next
+          </Link>
+        )}
       </div>
 
-      {/* Phase blocks */}
-      {PHASES.map(phase => (
-        <div
-          key={phase.tag}
-          className="bg-surface-card border border-surface-border rounded-2xl overflow-hidden"
-        >
-          <div className="flex items-center justify-between px-4 py-3 border-b border-surface-border">
-            <div>
-              <span className={`text-xs font-medium ${phase.color}`}>{phase.tag}</span>
-              <p className="text-sm font-semibold mt-0.5">{phase.label}</p>
-            </div>
-            <span className="text-xs text-muted">
-              Weeks {phase.weeks[0]}–{phase.weeks[phase.weeks.length - 1]}
+      {/* Volume profile: the shape of the build, and the week picker. */}
+      <div className="card mt-4 p-4">
+        <p className="mb-3 text-sm text-muted">Planned miles per week</p>
+        <div className="flex h-28 items-stretch gap-0.5" role="group" aria-label="Choose a week">
+          {PLAN_WEEK_SUMMARY.map(w => (
+            <button
+              key={w.week}
+              onClick={() => setSelected(w.week)}
+              aria-pressed={w.week === selected}
+              aria-label={`Week ${w.week}: ${w.miles} miles, ${w.focus}`}
+              className="group flex flex-1 flex-col items-center justify-end"
+            >
+              {w.week === selected && (
+                <span className="mb-1 text-xs font-semibold tabular-nums text-fg">{w.miles}</span>
+              )}
+              <span
+                className={cn(
+                  'w-full max-w-[24px] rounded-t transition-colors',
+                  w.week === selected
+                    ? 'bg-primary'
+                    : isPast(w.week)
+                      ? 'bg-faint/60 group-active:bg-faint'
+                      : 'bg-kind-easy/45 group-active:bg-kind-easy/70'
+                )}
+                style={{ height: `${(w.miles / PEAK_MILES) * 80}%` }}
+              />
+            </button>
+          ))}
+        </div>
+        <div className="mt-1.5 flex gap-0.5 border-t border-surface-border pt-1.5 text-[11px] text-muted" aria-hidden>
+          {PLAN_PHASES.map(p => (
+            <span
+              key={p.label}
+              className={cn('truncate', p === phase && 'text-fg')}
+              style={{ flex: p.to - p.from + 1 }}
+            >
+              {p.from}–{p.to}
             </span>
-          </div>
-
-          <PlanWeekRows weeks={phase.weeks} currentWeek={currentWeek} highlights={WEEK_HIGHLIGHTS} />
+          ))}
         </div>
-      ))}
-
-      {/* Race day */}
-      <div className="bg-surface-card border border-surface-border rounded-2xl p-4 text-center">
-        <p className="text-2xl mb-1">🏁</p>
-        <p className="font-bold">Race Day</p>
-        <p className="text-muted text-sm">Saturday, October 17, 2026</p>
-        <p className="text-xs text-muted mt-1">Mankato Marathon · A-goal 3:50 · defend sub-4:00</p>
       </div>
+
+      <div className="mt-6 flex items-center justify-between">
+        <div className="min-w-0">
+          <h2 className="font-display text-2xl leading-tight">
+            Week {selected}
+            {status === 'active' && selected === currentWeek && <span className="text-primary"> · now</span>}
+          </h2>
+          <p className="mt-0.5 text-sm text-muted">
+            {phase.label} · {selected === PLAN_WEEKS || selected === 14 ? '≈' : ''}
+            {summary.miles} mi · {summary.focus}
+          </p>
+        </div>
+        <div className="-mr-2 flex">
+          <button
+            onClick={() => setSelected(s => s - 1)}
+            disabled={selected === 1}
+            aria-label="Previous week"
+            className="btn-icon"
+          >
+            <ChevronLeft size={22} />
+          </button>
+          <button
+            onClick={() => setSelected(s => s + 1)}
+            disabled={selected === PLAN_WEEKS}
+            aria-label="Next week"
+            className="btn-icon"
+          >
+            <ChevronRight size={22} />
+          </button>
+        </div>
+      </div>
+
+      <ul className="card mt-3 divide-y divide-surface-border">
+        {DAYS.map(day => {
+          const entry = WORKOUTS_BY_WEEK[selected][day];
+          const kind = workoutKind({
+            name: entry.title,
+            sport: null,
+            isRestDay: /^(complete )?rest\b|^recovery$/i.test(entry.title),
+            isRaceDay: /race day/i.test(entry.title),
+          });
+          return (
+            <li key={day} className="flex gap-3 px-4 py-3">
+              <span className="w-9 flex-shrink-0 pt-px text-sm text-muted">{day.slice(0, 3)}</span>
+              <KindIcon kind={kind} size={16} className="mt-0.5" />
+              <div className="min-w-0">
+                <p className={cn('text-[15px] leading-snug', kind === 'rest' ? 'text-muted' : 'font-medium')}>
+                  {entry.title}
+                </p>
+                {kind !== 'rest' && <p className="mt-0.5 text-[13px] text-muted">{entry.detail}</p>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      {status !== 'after' && (
+        <Link
+          href={chatLink(`What's on the plan for Week ${selected}? Walk me through each day's workout.`)}
+          className="btn-quiet mt-3 w-full"
+        >
+          Ask coach about week {selected}
+        </Link>
+      )}
     </div>
   );
 }

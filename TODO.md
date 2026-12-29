@@ -8,18 +8,18 @@ delete confirmation, Plan week math unified on `getPlanContext()`.
 
 ## UX / UI
 
-- [ ] **Make the home "Today's workout" card tappable** — open chat seeded
+- [x] **Make the home "Today's workout" card tappable** — open chat seeded
       with "walk me through today's workout" (the seed-prompt mechanism
       already exists).
-- [ ] **Show today's *actual* scheduled Garmin workout on Home** instead of
+- [x] **Show today's *actual* scheduled Garmin workout on Home** instead of
       the static transcribed plan (`lib/plan-schedule.ts`); fall back to the
       static plan when nothing is scheduled. The coach adapts workouts, so
       the static plan drifts from reality.
-- [ ] **Add resting HR to the home stat chips** (fetched by `/api/dashboard`
+- [x] **Add resting HR to the home stat chips** (fetched by `/api/dashboard`
       and known to `/api/insight`, but never displayed) — or stop fetching it.
-- [ ] **Anchor the insight panel under the tapped tile** (or scroll it into
+- [x] **Anchor the insight panel under the tapped tile** (or scroll it into
       view) — it currently always expands below all three chips.
-- [ ] **Chat: day dividers + timestamps** — messages need `created_at`
+- [x] **Chat: day dividers + timestamps** — messages need `created_at`
       exposed via the messages API and rendered as date separators.
 - [x] **Sync `TOOL_LABELS` in `components/chat/MessageBubble.tsx` with the
       real tool names** in `COACH_TOOLS` — rebuilt the map so every key
@@ -31,23 +31,23 @@ delete confirmation, Plan week math unified on `getPlanContext()`.
       with a "Try again" button (`components/chat/MessageBubble.tsx`,
       `components/chat/ChatInterface.tsx`); connection drops poll-reconcile
       instead of showing an error.
-- [ ] **Scheduled workouts: highlight today + group by week** — the list is
+- [x] **Scheduled workouts: highlight today + group by week** — the list is
       flat with no "today" anchor.
-- [ ] **Make Plan week rows tappable** — seed chat with "What's Week N look
+- [x] **Make Plan week rows tappable** — seed chat with "What's Week N look
       like?" (only the current week has a Details link today).
-- [ ] **Fix nested interactive elements in RouteBuilder** — candidate/saved
+- [x] **Fix nested interactive elements in RouteBuilder** — candidate/saved
       cards are `<button>`s containing `role="button"` spans.
-- [ ] **Bump under-sized touch targets to ~44px** — preference `Chip`s
+- [x] **Bump under-sized touch targets to ~44px** — preference `Chip`s
       (~30px), 15px refresh icons, text-only Close/Retry buttons.
-- [ ] **Drop `userScalable: false, maximumScale: 1`** from
+- [x] **Drop `userScalable: false, maximumScale: 1`** from
       `app/layout.tsx` viewport — blocks pinch-zoom (accessibility).
-- [ ] **Define semantic text tokens** (`text-body` / `text-secondary` /
+- [x] **Define semantic text tokens** (`text-body` / `text-secondary` /
       `text-faint`) in the Tailwind config and sweep the ad-hoc mix of
       `text-gray-100/200/300/400` / `text-muted`; check `text-muted` contrast
       at `text-xs` sizes.
-- [ ] **Standardize loading states on skeletons** — `GearList` still uses
+- [x] **Standardize loading states on skeletons** — `GearList` still uses
       plain "Loading gear…" text.
-- [ ] **Unify icon language** — lucide for functional icons; emoji only as
+- [x] **Unify icon language** — lucide for functional icons; emoji only as
       decoration (login, race day).
 
 Done (July 2026): Routes bottom-sheet layout (full-height map, drag-handle-only
@@ -56,6 +56,14 @@ sheet in `components/routes/BottomSheet.tsx`); offline PWA shell
 assets, `/api/dashboard` snapshot stamped `x-sw-fetched-at` for the offline
 banner, `/api/chat` never intercepted, `/sw.js` excluded from auth middleware
 so the SW update cycle survives cookie expiry.
+
+Done (December 2026): full redesign and performance pass over every screen; the
+items checked above were closed by it.
+
+- [ ] **New goal and plan** — the athlete profile (`lib/coach-prompt.ts`), plan
+      schedule and `getPlanContext()` still describe the Mankato build, which
+      ended October 17, 2026. The UI handles "plan complete", but the coach's
+      static profile needs the next race.
 
 ## Architecture / backend
 
@@ -71,6 +79,9 @@ turns that crashed between persisting a round and its tool results.
       `buildAnthropicMessages` (incl. elision), `getPlanContext`, route
       scoring, `sampleWaypoints` — the git log shows repeated regressions
       here. These helpers are now exported from `lib/agent.ts`.
+- [ ] **`npm audit fix`** — in-range fixes are available for the advisories in
+      production dependencies; test a real chat turn and Garmin sync after.
+- [ ] **Drop the unused `activity_gear` table** — nothing reads or writes it.
 - [ ] **One-time migration of legacy `raw_content` rows** to the
       `MessageParam[]` format, then delete the format-sniffing in
       `buildAnthropicMessages()`.

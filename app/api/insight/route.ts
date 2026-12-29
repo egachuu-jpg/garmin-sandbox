@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { COACH_MODEL } from '@/lib/agent';
+import { getTrainingContext } from '@/lib/coach-prompt';
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2 });
 
@@ -35,6 +36,8 @@ export async function POST(req: Request) {
   const fmt = (v: number | null | undefined) => (v === null || v === undefined ? 'no data' : String(v));
 
   const prompt = `You are this runner's coach. Marathon goals: 3:50 A-goal (8:45/mi) at the Mankato Marathon (Oct 17, 2026), sub-4:00 as the B-goal floor. Managing right SI joint dysfunction, so recovery signals matter a lot.
+
+${getTrainingContext()}
 
 Today's snapshot:
 - Training Readiness: ${fmt(dashboard.readiness)}

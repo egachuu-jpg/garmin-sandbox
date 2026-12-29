@@ -6,7 +6,7 @@
 import type { LngLat } from './geo';
 
 export type Sport = 'running' | 'cycling';
-export type SurfacePref = 'trails' | 'roads' | 'mixed';
+type SurfacePref = 'trails' | 'roads' | 'mixed';
 
 export type RoutePrefs = {
   surface: SurfacePref;
@@ -29,7 +29,7 @@ const ORS_BASE = 'https://api.openrouteservice.org/v2/directions';
 // ORS routing profile for a sport + surface preference. foot-hiking and
 // cycling-mountain bias toward paths/trails; cycling-regular is the quieter
 // road-bike compromise vs cycling-road's fastest-line behavior.
-export function orsProfile(sport: Sport, surface: SurfacePref, avoidBusyRoads: boolean): string {
+function orsProfile(sport: Sport, surface: SurfacePref, avoidBusyRoads: boolean): string {
   if (sport === 'running') return surface === 'trails' ? 'foot-hiking' : 'foot-walking';
   if (surface === 'trails') return 'cycling-mountain';
   return avoidBusyRoads ? 'cycling-regular' : 'cycling-road';

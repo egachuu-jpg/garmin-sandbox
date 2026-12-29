@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server';
-import { query } from '@/lib/db';
+import { query, queryOne } from '@/lib/db';
 
 type Params = { params: Promise<{ id: string }> };
+
+export async function GET(_req: Request, { params }: Params) {
+  const { id } = await params;
+  const route = await queryOne(`SELECT id, geojson, waypoints FROM routes WHERE id = $1`, [id]);
+  if (!route) return NextResponse.json({ error: 'Route not found' }, { status: 404 });
+  return NextResponse.json(route);
+}
 
 export async function PUT(req: Request, { params }: Params) {
   const { id } = await params;
@@ -11,15 +18,17 @@ export async function PUT(req: Request, { params }: Params) {
   if (typeof b?.name === 'string' && b.name.trim()) {
     await query(`UPDATE routes SET name = $1, updated_at = NOW() WHERE id = $2`, [b.name.trim(), id]);
   }
-  if (b?.geojson?.coordinates && typeof b?.distanceMeters === 'number') {
+  if (b?.geojson?.coordinates?.length >= 2 && typeof b?.distanceMeters === 'number') {
     await query(
-      `UPDATE routes SET geojson = $1, waypoints = $2, distance_meters = $3, ascent_meters = $4, updated_at = NOW()
-       WHERE id = $5`,
+      `UPDATE routes SET geojson = $1, waypoints = $2, distance_meters = $3, ascent_meters = $4,
+              sport = COALESCE($5, sport), updated_at = NOW()
+       WHERE id = $6`,
       [
         JSON.stringify(b.geojson),
         b.waypoints ? JSON.stringify(b.waypoints) : null,
         b.distanceMeters,
         typeof b.ascentMeters === 'number' ? b.ascentMeters : null,
+        b.sport === 'running' || b.sport === 'cycling' ? b.sport : null,
         id,
       ]
     );

@@ -1,4 +1,5 @@
 import { runCoachTurn, type AgentEvent } from '@/lib/agent';
+import { isUuid } from '@/lib/messages';
 
 // SSE wrapper around the agentic loop (lib/agent.ts). Deliberately does NOT
 // abort the turn when the client disconnects (Stop button, navigation, flaky
@@ -6,7 +7,13 @@ import { runCoachTurn, type AgentEvent } from '@/lib/agent';
 // the client reconciles by polling /api/messages for the completed row. The
 // round cap in lib/agent.ts bounds runaway cost instead.
 export async function POST(req: Request) {
-  const { text, conversationId } = await req.json();
+  // messageId is chosen by the client, so after a dropped connection it can tell
+  // from the saved transcript whether this question ever arrived. Optional: an
+  // app left open across a deploy still runs the version that didn't send it.
+  const { text, conversationId, messageId } = await req.json();
+  if (typeof text !== 'string' || !text.trim() || !isUuid(conversationId)) {
+    return Response.json({ error: 'text and conversationId are required' }, { status: 400 });
+  }
 
   const encoder = new TextEncoder();
 
@@ -25,7 +32,10 @@ export async function POST(req: Request) {
       };
 
       try {
-        await runCoachTurn(conversationId, text, send);
+        await runCoachTurn(
+          { conversationId, messageId: isUuid(messageId) ? messageId : crypto.randomUUID(), text },
+          send
+        );
       } catch (err) {
         console.error('[chat] turn failed:', err);
         send({ type: 'error', message: 'The coach hit a problem finishing this reply.' });
@@ -47,8 +57,10 @@ export async function POST(req: Request) {
   return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      'Connection': 'keep-alive',
+      // no-transform keeps gzip away from the stream — a compressor buffers
+      // tokens and they arrive in clumps.
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
     },
   });
 }
