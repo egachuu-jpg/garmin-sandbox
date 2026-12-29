@@ -4,9 +4,22 @@
 
 const TZ = 'America/Chicago';
 const DAY = 86_400_000;
-const PLAN_START_UTC = new Date('2026-06-22T00:00:00Z'); // Week 1, Day 1 (Monday)
 export const PLAN_WEEKS = 17;
-const RACE_DAY_UTC = new Date('2026-10-17T00:00:00Z');
+
+/** The goal race. Moving to the next one starts here; lib/coach-prompt.ts holds
+ *  the course and season notes, lib/plan-schedule.ts the daily workouts. */
+export const RACE = {
+  name: "Grandma's Marathon",
+  shortName: "Grandma's",
+  date: '2027-06-19', // a Saturday, like every long run in the plan
+  aGoal: '3:50',
+  bGoal: '4:00',
+};
+/** Monday of Week 1, so that race day is the Saturday of the final week. */
+export const PLAN_START = '2027-02-22';
+
+const RACE_DAY_UTC = new Date(`${RACE.date}T00:00:00Z`);
+const PLAN_START_UTC = new Date(`${PLAN_START}T00:00:00Z`);
 
 const isoDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: TZ,

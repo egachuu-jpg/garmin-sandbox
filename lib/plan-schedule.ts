@@ -1,7 +1,7 @@
-// Daily workout schedule for the 17-week Mankato Marathon plan, transcribed
-// from mankato-marathon-training-plan.md (Section 3, July 2026 revision:
-// 3:50 A-goal / 8:45 MGP, Monday strength, Tuesday medium-longs, half tune-up
-// in Week 14). Keyed by week number so the home screen shows the workout for
+// Daily workout schedule for the 17-week Grandma's Marathon plan. The structure
+// is the Mankato build (mankato-marathon-training-plan.md, Section 3) with new
+// dates: 3:50 A-goal / 8:45 MGP, Monday strength, Tuesday medium-longs, half
+// tune-up in Week 14. Keyed by week number so the home screen shows the workout for
 // the athlete's *actual current week*. Keep in sync with the plan doc AND
 // lib/coach-prompt.ts — the coach quotes the same zones.
 
@@ -169,7 +169,7 @@ export const WORKOUTS_BY_WEEK: Record<number, WeekEntry> = {
     Sunday: rest,
   },
   14: {
-    // Tune-up race week (Sat Sep 26).
+    // Tune-up race week (Sat May 29).
     Monday: easy(5, true),
     Tuesday: easy(4, true),
     Wednesday: bike(45, 'Easy recovery spin'),
@@ -204,8 +204,8 @@ export const WORKOUTS_BY_WEEK: Record<number, WeekEntry> = {
     Tuesday: { title: '3 mi easy + 4×1 min @ MGP + strides', detail: 'Keeps the legs primed — an all-rest race week leaves them flat' },
     Wednesday: rest,
     Thursday: { title: '2 mi easy shakeout + 2 strides', detail: EASY_ZONE },
-    Friday: { title: 'Rest — travel to Mankato', detail: 'Packet pickup at Scheels Expo · begin carb-load (~7–10 g/kg)' },
-    Saturday: { title: 'Mankato Marathon: race day', detail: 'A-goal 3:50 (8:45/mi) · defend sub-4:00 (9:09/mi)' },
+    Friday: { title: 'Rest — travel to Duluth', detail: 'Packet pickup · finish carb-load (~7–10 g/kg)' },
+    Saturday: { title: 'Grandma’s Marathon: race day', detail: 'A-goal 3:50 (8:45/mi) · defend sub-4:00 (9:09/mi)' },
     Sunday: { title: 'Recovery', detail: 'You did it — full rest' },
   },
 };
@@ -221,8 +221,7 @@ export const PLAN_PHASES = [
   { label: 'Taper and race', from: 15, to: 17 },
 ] as const;
 
-// Weekly running totals from mankato-marathon-training-plan.md (July 2026
-// revision). Week 17 counts the race itself.
+// Weekly running totals (same source). Week 17 counts the race itself.
 export const PLAN_WEEK_SUMMARY: Array<{ week: number; miles: number; focus: string }> = [
   { week: 1, miles: 13, focus: 'Recovery base' },
   { week: 2, miles: 19, focus: 'Easy miles' },
@@ -240,5 +239,5 @@ export const PLAN_WEEK_SUMMARY: Array<{ week: number; miles: number; focus: stri
   { week: 14, miles: 26, focus: 'Half-marathon tune-up' },
   { week: 15, miles: 24, focus: 'Taper begins' },
   { week: 16, miles: 17, focus: 'Deep taper' },
-  { week: 17, miles: 34, focus: 'Race week, October 17' },
+  { week: 17, miles: 34, focus: 'Race week, June 19' },
 ];

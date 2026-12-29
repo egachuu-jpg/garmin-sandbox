@@ -3,7 +3,7 @@ import { ArrowUp } from 'lucide-react';
 import { ReadinessPanel } from '@/components/home/ReadinessPanel';
 import { TodayCard } from '@/components/home/TodayCard';
 import { getDayWorkout } from '@/lib/plan-schedule';
-import { getPlanContext, PLAN_WEEKS } from '@/lib/training';
+import { getPlanContext, PLAN_WEEKS, RACE } from '@/lib/training';
 
 // Date-sensitive — never statically cache a stale "today".
 export const dynamic = 'force-dynamic';
@@ -14,10 +14,11 @@ export default function HomePage() {
   return (
     <main className="page-top mx-auto min-h-dvh max-w-2xl px-4 pb-[calc(var(--nav-h)+1.5rem)]">
       <h1 className="font-display text-[32px] leading-none">{todayLabel}</h1>
-      {status === 'active' && (
+      {status !== 'after' && (
         <p className="mt-1.5 text-sm text-muted">
-          Week {week} of {PLAN_WEEKS}
-          {daysToRace > 0 && ` · ${daysToRace} ${daysToRace === 1 ? 'day' : 'days'} to Mankato`}
+          {status === 'active' && `Week ${week} of ${PLAN_WEEKS}`}
+          {status === 'active' && daysToRace > 0 && ' · '}
+          {daysToRace > 0 && `${daysToRace} ${daysToRace === 1 ? 'day' : 'days'} to ${RACE.shortName}`}
           {daysToRace === 0 && ' · Race day'}
         </p>
       )}

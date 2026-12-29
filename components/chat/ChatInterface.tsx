@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { ArrowDown, ArrowUp, BarChart3, Flag, Footprints, HeartPulse, Square } from 'lucide-react';
 import type { MessageRow } from '@/lib/messages';
 import type { PlanContext } from '@/lib/training';
-import { chicagoToday } from '@/lib/training';
+import { chicagoToday, RACE } from '@/lib/training';
 import { fmtDay } from '@/lib/format';
 import { MessageBubble } from './MessageBubble';
 import { useCoachChat } from './useCoachChat';
@@ -12,8 +12,12 @@ import { useCoachChat } from './useCoachChat';
 type PlanStatus = PlanContext['status'];
 
 const PROMPTS: Record<PlanStatus, string[]> = {
-  before: ['How was my sleep and HRV this week?', 'What should I do before the plan starts?', 'How did my last run go?'],
-  active: ['How was my sleep and HRV this week?', 'Am I on track for 3:50 at Mankato?', "Build tomorrow's workout"],
+  before: [
+    'How was my sleep and HRV this week?',
+    `What should I do before the ${RACE.shortName} plan starts?`,
+    'How did my last run go?',
+  ],
+  active: ['How was my sleep and HRV this week?', `Am I on track for ${RACE.aGoal} at ${RACE.shortName}?`, "Build tomorrow's workout"],
   after: ['How was my sleep and HRV this week?', 'Plan an easy base week for me', 'What race should I build toward next?'],
 };
 
@@ -43,14 +47,14 @@ const RACE_REPORT = {
   icon: Flag,
   title: 'Race readiness',
   prompt:
-    'Assess my current race readiness for the Mankato Marathon (3:50 A-goal, sub-4 B-goal). Check VO2max, recent long runs, training load, and project my likely finish time.',
+    `Assess my current race readiness for ${RACE.name} (${RACE.aGoal} A-goal, sub-${RACE.bGoal} B-goal). Check VO2max, recent long runs, training load, and project my likely finish time.`,
 };
 
 const FITNESS_REPORT = {
   icon: Flag,
   title: 'Fitness check',
   prompt:
-    'Assess my current fitness. Check VO2max, recent training load and long runs, and compare my race predictions with where I was at the Mankato Marathon.',
+    `Assess my current fitness. Check VO2max, recent training load and long runs, and compare my race predictions with where I was at ${RACE.name}.`,
 };
 
 type Props = {

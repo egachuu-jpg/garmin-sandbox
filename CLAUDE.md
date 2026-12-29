@@ -124,10 +124,10 @@ The Routes tab suggests wind-aware run/ride routes and lets the athlete draw the
 
 The system prompt is assembled fresh on every request from three parts:
 1. **Static athlete profile** — goal, zones, SI joint protocol, schedule
-2. **Live training context** — today's date in `America/Chicago` + current week/day within the 17-week plan (Week 1 Day 1 = Monday, June 22, 2026; race = October 17, 2026)
+2. **Live training context** — today's date in `America/Chicago` + current week/day within the 17-week plan (Week 1 Day 1 = Monday, February 22, 2027; race = Grandma's Marathon, Saturday, June 19, 2027)
 3. **Coach memory** — all rows from `coach_memory`, prepended as known history
 
-The training date math lives in `lib/training.ts` and always uses Chicago timezone.
+The race (`RACE`), plan start and date math live in `lib/training.ts` and always use Chicago timezone. For a new race, change them there, then the course/season notes in `lib/coach-prompt.ts` and race week in `lib/plan-schedule.ts`.
 
 ### SSE Event Types
 

@@ -1,4 +1,6 @@
 # Comprehensive Mankato Marathon Training Plan
+
+> Finished October 17, 2026. Kept because the Grandma's Marathon plan in `lib/plan-schedule.ts` reuses this structure.
 **Prepared for:** 1:45 Half-Marathoner
 **Target Event:** Mankato Marathon (Saturday, October 17, 2026)
 **A-Goal:** 3:50 (8:46/mile) — aerobic capacity for ~3:40–3:45 is present

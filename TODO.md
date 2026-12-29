@@ -60,10 +60,10 @@ so the SW update cycle survives cookie expiry.
 Done (December 2026): full redesign and performance pass over every screen; the
 items checked above were closed by it.
 
-- [ ] **New goal and plan** — the athlete profile (`lib/coach-prompt.ts`), plan
-      schedule and `getPlanContext()` still describe the Mankato build, which
-      ended October 17, 2026. The UI handles "plan complete", but the coach's
-      static profile needs the next race.
+- [x] **New goal** — the app now targets Grandma's Marathon (June 19, 2027),
+      reusing the 17-week structure from February 22.
+- [ ] **Confirm the Grandma's goal time and early-week volume** — 3:50 / sub-4
+      and Weeks 1–4 are carried over from the Mankato build.
 
 ## Architecture / backend
 
@@ -79,8 +79,6 @@ turns that crashed between persisting a round and its tool results.
       `buildAnthropicMessages` (incl. elision), `getPlanContext`, route
       scoring, `sampleWaypoints` — the git log shows repeated regressions
       here. These helpers are now exported from `lib/agent.ts`.
-- [ ] **`npm audit fix`** — in-range fixes are available for the advisories in
-      production dependencies; test a real chat turn and Garmin sync after.
 - [ ] **Drop the unused `activity_gear` table** — nothing reads or writes it.
 - [ ] **One-time migration of legacy `raw_content` rows** to the
       `MessageParam[]` format, then delete the format-sniffing in

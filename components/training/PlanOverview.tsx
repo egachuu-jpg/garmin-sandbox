@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { KindIcon } from '@/components/ui/KindIcon';
 import { PLAN_PHASES, PLAN_WEEK_SUMMARY, WORKOUTS_BY_WEEK } from '@/lib/plan-schedule';
-import { getPlanContext, PLAN_WEEKS } from '@/lib/training';
+import { fmtCalendarDate } from '@/lib/format';
+import { getPlanContext, PLAN_WEEKS, RACE } from '@/lib/training';
 import { cn } from '@/lib/utils';
 import { workoutKind } from '@/lib/workouts';
 
@@ -26,7 +27,7 @@ export function PlanOverview() {
     <div>
       <div className="flex items-end justify-between gap-4">
         <div>
-          <p className="text-sm text-muted">Mankato Marathon, Oct 17</p>
+          <p className="text-sm text-muted">{RACE.name}, {fmtCalendarDate(RACE.date, { month: 'short', day: 'numeric' })}</p>
           <p className="font-display mt-1 text-2xl leading-tight">
             {status === 'after'
               ? 'Plan complete'
@@ -41,7 +42,7 @@ export function PlanOverview() {
         </div>
         {status === 'after' && (
           <Link
-            href={chatLink('The Mankato plan is finished. Look at my recent training and help me decide what to build toward next.')}
+            href={chatLink(`The ${RACE.shortName} plan is finished. Look at my recent training and help me decide what to build toward next.`)}
             className="btn-primary flex-shrink-0"
           >
             Plan what’s next
